@@ -64,7 +64,7 @@
             || hasPermission('sales.dashboard.this_month')
             || hasPermission('sales.dashboard.recent_orders');
         $canSales = $canSalesDashboard || hasPermission('sales.orders.view_all') || hasPermission('sales.orders.create') || hasPermission('quotations.manage') || hasPermission('sales.portal_orders.manage') || hasPermission('customers.view');
-        $canInventory = hasPermission('inventories.view') || hasPermission('inventories.create') || hasPermission('inventories.transfer');
+        $canInventory = hasPermission('inventories.view') || hasPermission('inventories.create') || hasPermission('inventories.transfer') || hasPermission('inventories.transfer.receive') || hasPermission('inventories.transfer.verify');
         $canProducts = hasPermission('products.view')
             || hasPermission('products.create')
             || hasPermission('products.bulk_upload')
@@ -116,6 +116,7 @@
                 ['label' => 'All Inventories', 'icon' => 'fa-list', 'url' => 'modules/inventories/', 'show' => hasPermission('inventories.view')],
                 ['label' => 'Add Inventory', 'icon' => 'fa-plus', 'url' => 'modules/inventories/create.php', 'show' => hasPermission('inventories.create')],
                 ['label' => 'Transfer Items', 'icon' => 'fa-right-left', 'url' => 'modules/inventories/transfer.php', 'show' => hasPermission('inventories.transfer')],
+                ['label' => 'Manage Transfers', 'icon' => 'fa-list-check', 'url' => 'modules/inventories/transfers_list.php', 'show' => hasPermission('inventories.transfer') || hasPermission('inventories.transfer.receive') || hasPermission('inventories.transfer.verify')],
                 ['label' => 'Regions', 'icon' => 'fa-globe', 'url' => 'modules/regions/', 'show' => hasPermission('regions.manage')],
             ]],
             ['key' => 'products', 'label' => 'Products', 'icon' => 'fa-boxes-stacked', 'show' => $canProducts, 'items' => [
@@ -132,7 +133,7 @@
             ]],
             ['key' => 'manufacturing', 'label' => 'Manufacturing', 'icon' => 'fa-industry', 'show' => hasPermission('manufacturing.view') && $isFactory, 'items' => [
                 ['label' => 'Orders List', 'icon' => 'fa-list', 'url' => 'modules/manufacturing/', 'show' => true],
-                ['label' => 'Sourcing & Procurement', 'icon' => 'fa-boxes-stacked', 'url' => 'modules/manufacturing/sourcing_list.php', 'show' => hasPermission('manufacturing.view_step_sourcing')],
+                ['label' => 'Sourcing & Procurement', 'icon' => 'fa-boxes-stacked', 'url' => 'modules/manufacturing/sourcing_list.php', 'show' => hasPermission('manufacturing.view_step_sourcing') && hasPermission('manufacturing.orders.technical_details.view')],
                 ['label' => 'Deletion Requests', 'icon' => 'fa-check-circle', 'url' => 'modules/manufacturing/deletion_requests.php', 'show' => hasPermission('manufacturing.deletions.request') || hasPermission('manufacturing.deletions.approve')],
                 ['label' => 'Formulas', 'icon' => 'fa-flask', 'url' => 'modules/manufacturing/formulas.php', 'show' => hasPermission('manufacturing.formula.view_all')],
                 ['label' => 'Formula Templates', 'icon' => 'fa-layer-group', 'url' => 'modules/manufacturing/formula_templates.php', 'show' => hasPermission('manufacturing.formula.view_all')],

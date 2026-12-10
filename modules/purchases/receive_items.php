@@ -240,8 +240,11 @@ require_once '../../includes/header.php';
     <?php include '../../includes/messages.php'; ?>
     
     <div class="card">
-        <div class="card-header">
-            <h4>Purchase Order #<?= $po['id'] ?></h4>
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h4 class="mb-0">Purchase Order #<?= $po['id'] ?></h4>
+            <a href="print_receive_form.php?id=<?= (int)$po['id'] ?>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark">
+                <i class="fas fa-print me-1"></i>Print Receive Form
+            </a>
         </div>
         <div class="card-body">
             <div class="row mb-4">

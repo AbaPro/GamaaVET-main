@@ -1,6 +1,7 @@
 <?php
 require_once '../../includes/auth.php';
 require_once '../../includes/functions.php';
+require_once __DIR__ . '/request.php';
 
 // Receiver-side rejection of a pending transfer. No stock has moved at this
 // point, so nothing needs reversing - only the status and the reason are stored.
@@ -28,6 +29,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     setAlert('danger', 'Invalid request.');
     redirect('transfer_details.php?id=' . $transfer_id);
 }
+
+inventoryValidateRequest();
 
 if ($reason === '') {
     setAlert('danger', 'Please provide a reason for rejecting this transfer.');
@@ -75,8 +78,8 @@ try {
     if (!empty($transfer['requested_by']) && (int)$transfer['requested_by'] !== (int)$user_id) {
         createNotification(
             'inventory_transfer_rejected',
-            'Your transfer was rejected',
-            'Transfer ' . $transfer['transfer_reference'] . ' was rejected by the receiver. Reason: ' . $reason,
+            'Your transfer was rejected (Needs Edit)',
+            'Transfer ' . $transfer['transfer_reference'] . ' was rejected by the receiver and closed. Reason: ' . $reason . ' — Please create a new transfer.',
             'inventories',
             'inventory_transfer',
             $transfer_id,
@@ -87,7 +90,7 @@ try {
         );
     }
 
-    setAlert('success', 'Transfer rejected. No stock was moved.');
+    setAlert('success', 'Transfer rejected and closed. No stock was moved, and the sender has been notified.');
 } catch (Exception $e) {
     $conn->rollback();
     setAlert('danger', 'Error rejecting transfer: ' . $e->getMessage());

@@ -174,6 +174,11 @@ require_once '../../includes/header.php';
             <h4>Purchase Order #<?= $po['id'] ?></h4>
             <div>
                 <a href="po_list.php" class="btn btn-sm btn-secondary">Back to List</a>
+                <?php if ($po['status'] !== 'cancelled') : ?>
+                    <a href="print_receive_form.php?id=<?= $po_id ?>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark">
+                        <i class="fas fa-print me-1"></i>Print Receive Form
+                    </a>
+                <?php endif; ?>
                 <?php if ($po['status'] == 'new') : ?>
                     <a href="create_po.php?edit=<?= $po_id ?>" class="btn btn-sm btn-warning">Edit</a>
                 <?php endif; ?>

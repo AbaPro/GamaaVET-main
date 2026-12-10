@@ -97,3 +97,60 @@ function manufacturingFormulaSampleUrl($formulaId, $path) {
     return rtrim(BASE_URL, '/') . '/modules/manufacturing/formula_sample.php?id=' . (int)$formulaId
         . '&image=' . hash('sha256', (string)$path);
 }
+
+// --- Separate password for Manufacturing > Sourcing & Procurement ---
+
+function sourcingPasswordStorageAvailable() {
+    global $pdo;
+    $stmt = $pdo->query("SHOW TABLES LIKE 'manufacturing_sourcing_password'");
+    return (bool)$stmt->fetchColumn();
+}
+
+function getSourcingPasswordHash() {
+    global $pdo;
+    if (!sourcingPasswordStorageAvailable()) {
+        return null;
+    }
+    return $pdo->query('SELECT password_hash FROM manufacturing_sourcing_password WHERE id = 1')->fetchColumn() ?: null;
+}
+
+function sourcingPasswordVersion() {
+    return hash('sha256', (string)getSourcingPasswordHash());
+}
+
+function setSourcingPassword($password) {
+    global $pdo;
+    $stmt = $pdo->prepare('INSERT INTO manufacturing_sourcing_password (id, password_hash, updated_by)
+        VALUES (1, ?, ?) ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), updated_by = VALUES(updated_by), updated_at = CURRENT_TIMESTAMP');
+    $stmt->execute([password_hash($password, PASSWORD_DEFAULT), (int)$_SESSION['user_id']]);
+}
+
+function canAccessSourcingList() {
+    return ($_SESSION['login_region'] ?? 'factory') === 'factory'
+        && hasPermission('manufacturing.view')
+        && hasPermission('manufacturing.view_step_sourcing')
+        && canViewManufacturingTechnicalDetails();
+}
+
+function unlockSourcing($password) {
+    if (!canAccessSourcingList() || !is_string($password)) {
+        return false;
+    }
+    $hash = getSourcingPasswordHash();
+    if ($hash === null || !password_verify($password, $hash)) {
+        return false;
+    }
+    $_SESSION['sourcing_unlocked'] = true;
+    $_SESSION['sourcing_password_version'] = sourcingPasswordVersion();
+    return true;
+}
+
+function isSourcingUnlocked() {
+    $version = $_SESSION['sourcing_password_version'] ?? '';
+    if (getSourcingPasswordHash() === null || empty($_SESSION['sourcing_unlocked']) || !is_string($version)
+        || !hash_equals(sourcingPasswordVersion(), $version)) {
+        unset($_SESSION['sourcing_unlocked'], $_SESSION['sourcing_password_version']);
+        return false;
+    }
+    return true;
+}

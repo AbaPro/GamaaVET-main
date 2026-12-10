@@ -138,7 +138,7 @@ if (!empty($stepIds)) {
         <a href="delivery.php" class="btn btn-outline-primary"><i class="fas fa-truck me-1"></i> Delivery by Sales Order</a>
         <?php endif; ?>
         <?= activityLogLink('manufacturing_order'); ?>
-        <?php if (hasPermission('manufacturing.view_step_sourcing')): ?>
+        <?php if (hasPermission('manufacturing.view_step_sourcing') && canViewManufacturingTechnicalDetails()): ?>
         <a href="sourcing_list.php" class="btn btn-outline-primary"><i class="fas fa-boxes-stacked me-1"></i> Sourcing &amp; Procurement</a>
         <?php endif; ?>
         <?php if (hasPermission('manufacturing.formula.view_all')): ?><a href="formulas.php" class="btn btn-outline-primary">

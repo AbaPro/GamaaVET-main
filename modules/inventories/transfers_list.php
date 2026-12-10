@@ -2,7 +2,9 @@
 require_once '../../includes/auth.php';
 require_once '../../includes/functions.php';
 
-if (!hasPermission('inventories.transfer')) {
+if (!hasPermission('inventories.transfer')
+    && !hasPermission('inventories.transfer.receive')
+    && !hasPermission('inventories.transfer.verify')) {
     setAlert('danger', 'You do not have permission to access this page.');
     redirect('../../dashboard.php');
 }
@@ -39,6 +41,7 @@ $sql = "SELECT it.*,
 $result = $conn->query($sql);
 
 $currentUserId = (int)($_SESSION['user_id'] ?? 0);
+$canCreateTransfer = hasPermission('inventories.transfer');
 $canReceive = hasPermission('inventories.transfer.receive');
 $canVerify = hasPermission('inventories.transfer.verify');
 $isAdmin = isAdminUser();
@@ -70,9 +73,11 @@ if ($tiRes) {
     <h2>Inventory Transfers</h2>
     <div>
         <?= activityLogLink('inventory_transfer'); ?>
-        <a href="transfer.php" class="btn btn-primary">
-            <i class="fas fa-plus"></i> New Transfer
-        </a>
+        <?php if ($canCreateTransfer): ?>
+            <a href="transfer.php" class="btn btn-primary">
+                <i class="fas fa-plus"></i> New Transfer
+            </a>
+        <?php endif; ?>
         <a href="index.php" class="btn btn-secondary">
             <i class="fas fa-arrow-left"></i> Back to Inventories
         </a>
@@ -111,8 +116,8 @@ if ($tiRes) {
                             $ownAction = $isAssignedReceiver || (int)$row['transferred_by'] === $currentUserId;
                             $showVerifyActions = $status === 'transferred' && $canVerify && (!$ownAction || $isAdmin);
                             $canEdit = $status !== 'rejected'
-                                && ((int)$row['requested_by'] === $currentUserId || $isAdmin);
-                            $canDelete = in_array($status, ['pending', 'rejected'], true) || $isAdmin;
+                                && (($canCreateTransfer && (int)$row['requested_by'] === $currentUserId) || $isAdmin);
+                            $canDelete = ($canCreateTransfer && in_array($status, ['pending', 'rejected'], true)) || $isAdmin;
 
                             $lastAction = $row['created_at'];
                             foreach (['rejected_at', 'verified_at', 'transferred_at', 'received_at'] as $tsField) {
@@ -151,9 +156,8 @@ if ($tiRes) {
                             <td>
                                 <?php if ($showReceiveActions): ?>
                                     <a href="receive_transfer.php?id=<?= $row['id'] ?>"
-                                       class="btn btn-sm btn-outline-success"
-                                       onclick="return confirm('Confirm you received these items? This moves the stock from the source to the destination inventory.')">
-                                        <i class="fas fa-check"></i> Receive
+                                       class="btn btn-sm btn-outline-success">
+                                        <i class="fas fa-clipboard-check"></i> Receive
                                     </a>
                                 <?php endif; ?>
                                 <?php if ($showVerifyActions): ?>

@@ -1,8 +1,11 @@
 <?php
 require_once '../../includes/auth.php';
 require_once '../../includes/functions.php';
+require_once __DIR__ . '/request.php';
 
-if (!hasPermission('inventories.transfer')) {
+if (!hasPermission('inventories.transfer')
+    && !hasPermission('inventories.transfer.receive')
+    && !hasPermission('inventories.transfer.verify')) {
     setAlert('danger', 'You do not have permission to access this page.');
     redirect('../../dashboard.php');
 }
@@ -52,7 +55,13 @@ if (!$transfer) {
 }
 
 $transferImages = [];
-$tiStmt = $conn->prepare("SELECT file_path, original_name FROM inventory_transfer_images WHERE inventory_transfer_id = ? ORDER BY created_at ASC");
+$hasImageStage = tableHasColumn('inventory_transfer_images', 'stage');
+$stageSelect = $hasImageStage ? ', iti.stage' : '';
+$tiStmt = $conn->prepare("SELECT iti.file_path, iti.original_name, iti.created_at, u.name AS uploaded_by_name$stageSelect
+                          FROM inventory_transfer_images iti
+                          LEFT JOIN users u ON u.id = iti.created_by
+                          WHERE iti.inventory_transfer_id = ?
+                          ORDER BY iti.created_at ASC");
 $tiStmt->bind_param("i", $transfer_id);
 $tiStmt->execute();
 $transferImages = $tiStmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -105,9 +114,10 @@ $showReceiveActions = $status === 'pending'
 $showVerifyActions = $status === 'transferred'
     && hasPermission('inventories.transfer.verify')
     && (!$ownAction || $isAdmin);
+$canCreateTransfer = hasPermission('inventories.transfer');
 $canEdit = $status !== 'rejected'
-    && ((int)$transfer['requested_by'] === $currentUserId || $isAdmin);
-$canDelete = in_array($status, ['pending', 'rejected'], true) || $isAdmin;
+    && (($canCreateTransfer && (int)$transfer['requested_by'] === $currentUserId) || $isAdmin);
+$canDelete = ($canCreateTransfer && in_array($status, ['pending', 'rejected'], true)) || $isAdmin;
 
 $statusColors = [
     'pending' => 'warning',
@@ -142,14 +152,16 @@ require_once '../../includes/header.php';
     </div>
     <div>
         <?= activityLogLink('inventory_transfer', $transfer_id); ?>
+        <a href="print_transfer.php?id=<?= $transfer_id ?>" target="_blank" rel="noopener" class="btn btn-outline-dark">
+            <i class="fas fa-print"></i> Print Receive Form
+        </a>
         <?php if ($showReceiveActions): ?>
             <a href="receive_transfer.php?id=<?= $transfer_id ?>"
-               class="btn btn-outline-success"
-               onclick="return confirm('Confirm you received these items? This moves the stock from the source to the destination inventory.')">
-                <i class="fas fa-check"></i> Confirm Receipt
+               class="btn btn-success">
+                <i class="fas fa-clipboard-check"></i> Receive
             </a>
             <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#rejectModal">
-                <i class="fas fa-times"></i> Reject
+                <i class="fas fa-times"></i> Needs Edit / Reject
             </button>
         <?php endif; ?>
         <?php if ($showVerifyActions): ?>
@@ -256,6 +268,12 @@ require_once '../../includes/header.php';
                         <div class="text-muted small">Notes</div>
                         <div><?= !empty($transfer['notes']) ? nl2br(htmlspecialchars($transfer['notes'])) : '<span class="text-muted">No notes</span>' ?></div>
                     </div>
+                    <?php if (!empty($transfer['receiver_notes'])): ?>
+                        <div class="col-12">
+                            <div class="text-muted small">Receiver Notes</div>
+                            <div><?= nl2br(htmlspecialchars($transfer['receiver_notes'])) ?></div>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -267,15 +285,29 @@ require_once '../../includes/header.php';
             </div>
             <div class="card-body">
                 <?php if (!empty($transferImages)): ?>
-                    <div class="d-flex flex-wrap gap-2">
+                    <div class="d-flex flex-wrap gap-3">
                         <?php foreach ($transferImages as $img): ?>
-                            <a href="../../<?= htmlspecialchars($img['file_path']) ?>" target="_blank" rel="noopener">
-                                <img src="../../<?= htmlspecialchars($img['file_path']) ?>" alt="Transfer image" class="img-fluid rounded border" style="max-height:200px;max-width:200px;object-fit:contain;">
-                            </a>
+                            <?php $isReceiptImg = ($img['stage'] ?? 'transfer') === 'receipt'; ?>
+                            <div class="border rounded p-2 text-center" style="max-width: 215px;">
+                                <div class="mb-1">
+                                    <span class="badge bg-<?= $isReceiptImg ? 'success' : 'secondary' ?>">
+                                        <?= $isReceiptImg ? 'Signed Receipt' : 'Transfer Image' ?>
+                                    </span>
+                                </div>
+                                <a href="../../<?= htmlspecialchars($img['file_path']) ?>" target="_blank" rel="noopener">
+                                    <img src="../../<?= htmlspecialchars($img['file_path']) ?>" alt="Transfer image" class="img-fluid rounded border" style="max-height:180px;max-width:195px;object-fit:contain;">
+                                </a>
+                                <?php if (!empty($img['uploaded_by_name']) || !empty($img['created_at'])): ?>
+                                    <div class="small text-muted mt-1">
+                                        <?= htmlspecialchars($img['uploaded_by_name'] ?? '') ?>
+                                        <?= !empty($img['created_at']) ? ' · ' . date('M d, H:i', strtotime($img['created_at'])) : '' ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
                         <?php endforeach; ?>
                     </div>
                 <?php else: ?>
-                    <span class="text-muted">No image attached</span>
+                    <span class="text-muted">No image attached yet</span>
                 <?php endif; ?>
             </div>
         </div>
@@ -371,20 +403,21 @@ require_once '../../includes/header.php';
 <div class="modal fade" id="rejectModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
         <form action="reject_transfer.php" method="POST">
+            <input type="hidden" name="inventory_request_token" value="<?= htmlspecialchars(inventoryRequestToken()) ?>">
             <input type="hidden" name="transfer_id" value="<?= $transfer_id ?>">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title">Reject Transfer</h5>
+                    <h5 class="modal-title">Needs Edit / Reject Transfer</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="text-muted small">No stock has been moved, so rejecting simply closes this transfer.</p>
+                    <p class="text-muted small">No stock has been moved. Rejecting permanently closes this transfer and notifies the sender with your reason so they can create a new transfer.</p>
                     <label for="rejection_reason" class="form-label">Reason <span class="text-danger">*</span></label>
                     <textarea class="form-control" id="rejection_reason" name="rejection_reason" rows="3" required></textarea>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-danger">Reject Transfer</button>
+                    <button type="submit" class="btn btn-danger">Reject &amp; Notify Sender</button>
                 </div>
             </div>
         </form>

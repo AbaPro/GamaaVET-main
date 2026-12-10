@@ -151,12 +151,28 @@ try {
         }
         $grant(array_merge($basePermissions, ['manufacturing.orders.create','manufacturing.formula.view_all',
             'manufacturing.orders.technical_details.view','manufacturing.view_step_sourcing','locations.view','products.view']));
+        $prevSourcingRow = sourcingPasswordStorageAvailable()
+            ? ($pdo->query('SELECT password_hash, updated_by FROM manufacturing_sourcing_password WHERE id = 1')->fetch(PDO::FETCH_ASSOC) ?: null)
+            : null;
+        if (sourcingPasswordStorageAvailable()) {
+            $pdo->prepare('INSERT INTO manufacturing_sourcing_password (id, password_hash, updated_by) VALUES (1, ?, ?) ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), updated_by = VALUES(updated_by)')
+                ->execute([password_hash('sourcing-test-pass', PASSWORD_DEFAULT), $f['user']]);
+            session_id($f['session']);session_start();$_SESSION['sourcing_unlocked']=true;$_SESSION['sourcing_password_version']=sourcingPasswordVersion();session_write_close();
+        }
         foreach (['modules/manufacturing/create.php','modules/manufacturing/sourcing_list.php','modules/inventories/index.php'] as $page) {
             [$pageStatus,$pageBody] = $request($page);
             accessCheck($pageStatus===200 && !str_contains($pageBody,'Fatal error'), 'Factory page renders: '.$page);
             preg_match_all('/<select\b[^>]*(?:name|id)=["\'][^"\']*location[^"\']*["\'][^>]*>.*?<\/select>/s', $pageBody, $locationSelects);
             accessCheck(count($locationSelects[0]) > 0 && !preg_match('/<option[^>]*value=["\']'.(int)$cureLocation.'["\']/', implode('', $locationSelects[0])),
                 'CureVet location omitted from '.$page);
+        }
+        if (sourcingPasswordStorageAvailable()) {
+            if ($prevSourcingRow) {
+                $pdo->prepare('UPDATE manufacturing_sourcing_password SET password_hash = ?, updated_by = ? WHERE id = 1')
+                    ->execute([$prevSourcingRow['password_hash'], $prevSourcingRow['updated_by']]);
+            } else {
+                $pdo->exec('DELETE FROM manufacturing_sourcing_password WHERE id = 1');
+            }
         }
         $q = $pdo->prepare('SELECT COUNT(*) FROM manufacturing_orders WHERE created_by = ?');
         $q->execute([$f['user']]); $ordersBefore = (int)$q->fetchColumn();

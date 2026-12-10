@@ -58,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'transfer_image',
             'assets/uploads/inventory_transfers',
             'inventory_transfer_' . $transfer_reference,
-            1, // required
+            0, // optional at creation; receiver uploads signed printed form on receipt
             $transferImageError
         );
 
@@ -120,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             null,
             null,
             null,
-            'Transfer created with ' . $itemCount . ' item(s) and ' . count($uploadedTransferImages) . ' image(s)'
+            'Transfer created with ' . $itemCount . ' item(s)' . (!empty($uploadedTransferImages) ? ' and ' . count($uploadedTransferImages) . ' image(s)' : '')
         );
 
         createNotification(
@@ -215,9 +215,9 @@ $receiverCandidates = getUsersWithPermission('inventories.transfer.receive');
             </div>
 
             <div class="mb-3">
-                <label for="transfer_image" class="form-label">Transfer Image <span class="text-danger">*</span></label>
-                <input type="file" class="form-control" id="transfer_image" name="transfer_image[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple required>
-                <small class="text-muted">Attach the transfer image or receipt. JPG, PNG, GIF, WEBP, max 5MB.</small>
+                <label for="transfer_image" class="form-label">Transfer Image <span class="text-muted fw-normal">(Optional)</span></label>
+                <input type="file" class="form-control" id="transfer_image" name="transfer_image[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple>
+                <small class="text-muted">Optional at creation. The receiver will print the receive form, sign it, and upload its photo upon receipt. JPG, PNG, GIF, WEBP, max 5MB.</small>
             </div>
             
             <div class="table-responsive mb-3">
@@ -497,11 +497,6 @@ $(document).ready(function() {
             e.preventDefault();
             alert('Please select the user who will receive this transfer.');
             return;
-        }
-
-        if (!$('#transfer_image').val()) {
-            e.preventDefault();
-            alert('Please upload a transfer image.');
         }
     });
 });
