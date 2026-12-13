@@ -37,9 +37,11 @@ if (!$po) {
 
 $stmt = $pdo->prepare("
     SELECT poi.id, poi.quantity, poi.received_quantity, poi.unit,
-           p.name AS product_name, p.sku, p.barcode
+           p.name AS product_name, p.sku, p.barcode,
+           c.name AS customer_name
     FROM purchase_order_items poi
     JOIN products p ON poi.product_id = p.id
+    LEFT JOIN customers c ON p.customer_id = c.id
     WHERE poi.purchase_order_id = ?
     ORDER BY poi.id ASC
 ");
@@ -390,22 +392,23 @@ header('Content-Type: text/html; charset=utf-8');
         <table>
             <thead>
                 <tr>
-                    <th style="width: 34px;" class="num">#</th>
-                    <th style="width: 145px;">SKU</th>
+                    <th style="width: 30px;" class="num">#</th>
+                    <th style="width: 128px;">SKU</th>
                     <th>Product Name</th>
-                    <th style="width: 64px;" class="num">Unit</th>
-                    <th style="width: 82px;" class="num">Ordered Qty</th>
+                    <th style="width: 120px;">Customer Name</th>
+                    <th style="width: 54px;" class="num">Unit</th>
+                    <th style="width: 74px;" class="num">Ordered Qty</th>
                     <?php if ($hasPreviouslyReceived): ?>
-                        <th style="width: 82px;" class="num">Prev. Recv</th>
+                        <th style="width: 74px;" class="num">Prev. Recv</th>
                     <?php endif; ?>
-                    <th style="width: 110px;" class="num">Qty Received</th>
-                    <th style="width: 175px;">Comments</th>
+                    <th style="width: 92px;" class="num">Qty Received</th>
+                    <th style="width: 130px;">Comments</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($items)): ?>
                     <tr>
-                        <td colspan="<?= $hasPreviouslyReceived ? 8 : 7 ?>" class="num">No items in this purchase order.</td>
+                        <td colspan="<?= $hasPreviouslyReceived ? 9 : 8 ?>" class="num">No items in this purchase order.</td>
                     </tr>
                 <?php else: ?>
                     <?php foreach ($items as $idx => $item): ?>
@@ -413,6 +416,7 @@ header('Content-Type: text/html; charset=utf-8');
                             <td class="num"><?= $idx + 1 ?></td>
                             <td class="sku-col"><?= htmlspecialchars($item['sku'] ?? '-') ?></td>
                             <td dir="auto"><?= htmlspecialchars($item['product_name']) ?></td>
+                            <td dir="auto"><?= htmlspecialchars(($item['customer_name'] ?? '') !== '' ? $item['customer_name'] : '-') ?></td>
                             <td class="num"><?= htmlspecialchars($item['unit'] ?: '-') ?></td>
                             <td class="num"><strong><?= $formatQty($item['quantity']) ?></strong></td>
                             <?php if ($hasPreviouslyReceived): ?>
