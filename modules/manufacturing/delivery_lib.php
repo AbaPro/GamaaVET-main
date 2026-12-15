@@ -37,7 +37,7 @@ function manufacturing_delivery_counts_html(array $counts): string {
 }
 
 function manufacturing_delivery_groups($conn, int $salesOrderId = 0): array {
-    $scope = getCustomerChannelScopeSql('c', 'customer_factory');
+    $scope = getCustomerChannelScopeSql('c', 'customer_factory') . ' AND ' . getLocationReferenceScopeSql('mo.location_id');
     $sql = "SELECT mo.id, mo.order_number, mo.sales_order_id, mo.customer_id, c.name AS customer_name,
         COALESCE(p.name, pp.name, 'N/A') AS product_name,
         COALESCE(ds.status, 'pending') AS delivery_status, COALESCE(ps.status, 'pending') AS dispatch_status,

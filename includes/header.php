@@ -73,6 +73,7 @@
         $canManageUsers = hasPermission('users.manage');
         $canViewActivityLogs = hasPermission('users.activity_logs.view');
         $canTickets = hasPermission('tickets.manage') || hasPermission('tickets.create') || hasPermission('tickets.view') || hasPermission('tickets.update_status');
+        $navCanAcceptFinanceTransfers = hasPermission('finance.transfers.accept');
         $canFinance = hasPermission('finance.deletions.approve')
             || hasPermission('finance.deletions.request')
             || hasPermission('finance.expenses.manage')
@@ -147,8 +148,8 @@
             ]],
             ['key' => 'analysis', 'label' => 'Analysis', 'icon' => 'fa-chart-line', 'url' => 'modules/analysis/', 'show' => hasPermission('analysis.view_reports') && $isFactory],
             ['key' => 'tickets', 'label' => 'Tickets', 'icon' => 'fa-ticket-alt', 'url' => 'modules/tickets/', 'show' => $canTickets && $isFactory],
-            ['key' => 'finance', 'label' => 'Finance', 'icon' => 'fa-coins', 'show' => $canFinance && $login_region !== 'curva', 'items' => [
-                ['label' => 'Finance Dashboard', 'icon' => 'fa-gauge-high', 'url' => 'modules/finance/index.php', 'show' => true],
+            ['key' => 'finance', 'label' => 'Finance', 'icon' => 'fa-coins', 'show' => ($canFinance || $navCanAcceptFinanceTransfers) && $login_region !== 'curva', 'items' => [
+                ['label' => 'Finance Dashboard', 'icon' => 'fa-gauge-high', 'url' => 'modules/finance/index.php', 'show' => $canFinance],
                 ['label' => 'Order Pricing', 'icon' => 'fa-calculator', 'url' => 'modules/finance/pricing.php', 'show' => hasPermission('finance.pricing.view') || hasPermission('finance.pricing.manage')],
                 ['label' => 'Deletion Requests', 'icon' => 'fa-check-circle', 'url' => 'modules/finance/deletion_requests.php', 'show' => hasPermission('finance.deletions.request') || hasPermission('finance.deletions.approve')],
                 ['label' => 'Customer Accounts', 'icon' => 'fa-wallet', 'url' => 'modules/finance/customers.php', 'show' => hasPermission('finance.customer_wallet.view') || hasPermission('finance.balances.settle')],
@@ -156,7 +157,7 @@
                 ['label' => 'Safes', 'icon' => 'fa-vault', 'url' => 'modules/finance/safes.php', 'show' => hasPermission('finance.safes.create') || hasPermission('finance.safes.edit') || hasPermission('finance.safes.delete') || hasPermission('finance.safes.force_delete') || hasPermission('finance.safes.balance.edit') || hasPermission('finance.balances.settle')],
                 ['label' => 'Bank Accounts', 'icon' => 'fa-university', 'url' => 'modules/finance/banks.php', 'show' => hasPermission('finance.bank_accounts.create') || hasPermission('finance.bank_accounts.edit') || hasPermission('finance.bank_accounts.delete') || hasPermission('finance.bank_accounts.force_delete') || hasPermission('finance.bank_accounts.balance.edit') || hasPermission('finance.balances.settle')],
                 ['label' => 'Personal Accounts', 'icon' => 'fa-user-shield', 'url' => 'modules/finance/personal.php', 'show' => hasPermission('finance.personal_accounts.create') || hasPermission('finance.personal_accounts.delete') || hasPermission('finance.personal_accounts.force_delete') || hasPermission('finance.balances.settle')],
-                ['label' => 'Transfers', 'icon' => 'fa-right-left', 'url' => 'modules/finance/transfers.php', 'show' => hasPermission('finance.transfers.create') || hasPermission('finance.transfers.approve') || hasPermission('finance.transfers.delete')],
+                ['label' => 'Transfers', 'icon' => 'fa-right-left', 'url' => 'modules/finance/transfers.php', 'show' => $navCanAcceptFinanceTransfers || hasPermission('finance.transfers.create') || hasPermission('finance.transfers.approve') || hasPermission('finance.transfers.delete')],
                 ['label' => 'Treasury Movements', 'icon' => 'fa-chart-column', 'url' => 'modules/finance/treasury_movements.php', 'show' => hasPermission('finance.transfers.create') || hasPermission('finance.transfers.approve') || hasPermission('finance.balances.settle') || hasPermission('finance.safes.create') || hasPermission('finance.safes.edit') || hasPermission('finance.safes.balance.edit') || hasPermission('finance.bank_accounts.create') || hasPermission('finance.bank_accounts.edit') || hasPermission('finance.bank_accounts.balance.edit')],
                 ['label' => 'PO Payments', 'icon' => 'fa-file-contract', 'url' => 'modules/finance/po.php', 'show' => $isFactory && hasPermission('finance.po_payment.process')],
                 ['label' => 'Expenses Tracking', 'icon' => 'fa-money-bill-wave', 'url' => 'modules/finance/expenses/', 'show' => hasPermission('finance.expenses.view')],

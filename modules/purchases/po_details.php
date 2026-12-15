@@ -47,7 +47,9 @@ $poImages = $stmt->fetchAll(PDO::FETCH_ASSOC);
 // Fetch PO items
 $stmt = $pdo->prepare("
     SELECT poi.*, p.name AS product_name, p.sku, p.barcode, p.type,
-           (SELECT SUM(quantity) FROM inventory_products WHERE product_id = p.id) as current_stock
+           (SELECT SUM(ip.quantity) FROM inventory_products ip
+            JOIN inventories stock_inventory ON stock_inventory.id = ip.inventory_id
+            WHERE ip.product_id = p.id AND " . getInventoryScopeSql('stock_inventory') . ") as current_stock
     FROM purchase_order_items poi
     JOIN products p ON poi.product_id = p.id
     WHERE poi.purchase_order_id = ?
@@ -291,7 +293,7 @@ require_once '../../includes/header.php';
                         <table class="table table-sm">
                             <thead>
                                 <tr>
-                                    <th>Date</th>
+                                    <th data-date-sort>Date</th>
                                     <th>Amount</th>
                                     <th>Method</th>
                                     <th>Paid From</th>
@@ -305,7 +307,7 @@ require_once '../../includes/header.php';
                             <tbody>
                                 <?php foreach ($payments as $payment) : ?>
                                     <tr>
-                                        <td><?= date('M d, Y', strtotime($payment['transaction_date'])) ?></td>
+                                        <td data-order="<?= dateSortValue($payment['transaction_date']) ?>"><?= date('M d, Y', strtotime($payment['transaction_date'])) ?></td>
                                         <td><?= number_format($payment['amount'], 2) ?></td>
                                         <td><?= ucfirst($payment['payment_method']) ?></td>
                                         <td><?= e($payment['payment_method'] === 'wallet' ? 'Vendor Wallet' : ($payment['payment_source_name'] ? ucfirst($payment['payment_source_type']) . ' — ' . $payment['payment_source_name'] : 'Not recorded')); ?></td>
@@ -334,7 +336,7 @@ require_once '../../includes/header.php';
                         <table class="table table-sm">
                             <thead>
                                 <tr>
-                                    <th>Date</th>
+                                    <th data-date-sort aria-sort="descending">Date</th>
                                     <th>By</th>
                                     <th>Image</th>
                                     <th>Notes</th>
@@ -344,7 +346,7 @@ require_once '../../includes/header.php';
                                 <?php foreach ($receipts as $receiptIndex => $receipt) : ?>
                                     <?php $isLatestReceipt = ($receiptIndex === 0); ?>
                                     <tr class="<?= $isLatestReceipt ? 'table-success fw-semibold' : 'text-muted opacity-50' ?>">
-                                        <td>
+                                        <td data-order="<?= dateSortValue($receipt['created_at']) ?>">
                                             <?= date('M d, Y H:i', strtotime($receipt['created_at'])) ?>
                                             <?php if ($isLatestReceipt) : ?>
                                                 <span class="badge bg-success ms-1">Latest</span>

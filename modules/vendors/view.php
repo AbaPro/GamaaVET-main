@@ -157,7 +157,7 @@ $orders_result = $orders_stmt->get_result();
                         <thead>
                             <tr>
                                 <th>PO #</th>
-                                <th>Date</th>
+                                <th data-date-sort>Date</th>
                                 <th>Total Amount</th>
                                 <th>Paid Amount</th>
                                 <th>Status</th>
@@ -176,7 +176,7 @@ $orders_result = $orders_stmt->get_result();
                                                 PO-<?php echo $order['id']; ?> <i class="fas fa-caret-down ms-1"></i>
                                             </button>
                                         </td>
-                                        <td><?php echo date('M d, Y', strtotime($order['order_date'])); ?></td>
+                                        <td data-order="<?= dateSortValue($order['order_date']) ?>"><?php echo date('M d, Y', strtotime($order['order_date'])); ?></td>
                                         <td><?php echo number_format($order['total_amount'], 2); ?></td>
                                         <td><?php echo number_format($order['paid_amount'], 2); ?></td>
                                         <td>

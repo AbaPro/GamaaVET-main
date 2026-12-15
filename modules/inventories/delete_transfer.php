@@ -11,7 +11,7 @@ if (!hasPermission('inventories.transfer')) {
 if (isset($_GET['id']) && is_numeric($_GET['id'])) {
     $transfer_id = (int)$_GET['id'];
 
-    if (!canAccessInventoryTransfer($transfer_id)) {
+    if (!canAccessInventoryTransfer($transfer_id, 'source')) {
         setAlert('danger', 'Transfer not found in the currently selected region.');
         redirect('transfers_list.php');
     }
@@ -20,7 +20,7 @@ if (isset($_GET['id']) && is_numeric($_GET['id'])) {
         $pdo->beginTransaction();
 
         // 1. Fetch Transfer info
-        $stmt = $pdo->prepare("SELECT * FROM inventory_transfers WHERE id = ?");
+        $stmt = $pdo->prepare("SELECT * FROM inventory_transfers WHERE id = ? FOR UPDATE");
         $stmt->execute([$transfer_id]);
         $transfer = $stmt->fetch(PDO::FETCH_ASSOC);
 

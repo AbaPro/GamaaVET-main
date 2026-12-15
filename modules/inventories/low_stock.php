@@ -10,10 +10,9 @@ if (!hasPermission('inventories.view')) {
 $page_title = 'Low Stock Items';
 require_once '../../includes/header.php';
 
-// Fetch low stock items from the selected channel.
-// Stock is compared against min_stock_level as a total across all locations for the product,
-// not per-location, so a product with healthy total stock split across bins isn't misflagged.
-$inventoryScope = getInventoryChannelScopeSql('i');
+// Compare the product's total across accessible warehouses against its minimum.
+$inventoryScope = getInventoryScopeSql('i');
+$totalScope = getInventoryScopeSql('stock_inventory');
 $productScope = getProductChannelScopeSql('p', 'c', 'f');
 $sql = "SELECT ip.inventory_id, i.name AS inventory_name, p.id AS product_id,
                p.name AS product_name, p.sku, p.type, p.unit, p.min_stock_level, ip.quantity
@@ -26,7 +25,9 @@ $sql = "SELECT ip.inventory_id, i.name AS inventory_name, p.id AS product_id,
           AND $productScope
           AND " . getActiveProductSql('p') . "
           AND p.min_stock_level > 0
-          AND (SELECT COALESCE(SUM(ip2.quantity),0) FROM inventory_products ip2 WHERE ip2.product_id = p.id) <= p.min_stock_level
+          AND (SELECT COALESCE(SUM(ip2.quantity),0) FROM inventory_products ip2
+               JOIN inventories stock_inventory ON stock_inventory.id = ip2.inventory_id
+               WHERE ip2.product_id = p.id AND $totalScope) <= p.min_stock_level
         ORDER BY i.name, p.name";
 
 $result = $conn->query($sql);

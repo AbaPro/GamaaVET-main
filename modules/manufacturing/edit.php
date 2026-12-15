@@ -23,6 +23,7 @@ $orderStmt = $conn->prepare("
     LEFT JOIN factories f ON f.id = c.factory_id
     WHERE mo.id = ?
       AND " . getCustomerChannelScopeSql('c', 'f') . "
+      AND " . getLocationReferenceScopeSql('mo.location_id') . "
 ");
 $orderStmt->bind_param("i", $orderId);
 $orderStmt->execute();
@@ -54,7 +55,7 @@ $productStmt->close();
 $old = $_POST;
 
 $locations = [];
-$locationsResult = $conn->query("SELECT id, name, address FROM locations l WHERE is_active = 1 AND " . getLocationChannelScopeSql('l') . " ORDER BY name");
+$locationsResult = $conn->query("SELECT id, name, address FROM locations l WHERE is_active = 1 AND " . getLocationScopeSql('l') . " ORDER BY name");
 if ($locationsResult) {
     while ($locationRow = $locationsResult->fetch_assoc()) {
         $locations[] = $locationRow;

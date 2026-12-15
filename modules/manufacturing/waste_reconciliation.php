@@ -13,7 +13,8 @@ $rows = $pdo->query("SELECT isl.id, isl.source_id AS order_id, mo.order_number, 
     JOIN manufacturing_orders mo ON mo.id = isl.source_id
     JOIN customers c ON c.id = mo.customer_id LEFT JOIN factories f ON f.id = c.factory_id
     WHERE isl.source_type = 'manufacturing_waste' AND i.system_key = 'manufacturing_waste'
-    AND " . getCustomerChannelScopeSql('c', 'f') . ' ORDER BY isl.id')->fetchAll(PDO::FETCH_ASSOC);
+    AND " . getCustomerChannelScopeSql('c', 'f') . ' AND ' . getInventoryScopeSql('i')
+    . ' AND ' . getLocationReferenceScopeSql('mo.location_id') . ' ORDER BY isl.id')->fetchAll(PDO::FETCH_ASSOC);
 $page_title = 'Legacy waste reconciliation';
 require_once '../../includes/header.php';
 ?>
@@ -22,7 +23,7 @@ require_once '../../includes/header.php';
 <div class="table-responsive"><table class="table js-datatable"><thead><tr><th>Log ID</th><th>Order</th><th>SKU</th><th>Final product</th><th>Quantity</th><th>Warehouse</th><th>Date</th></tr></thead><tbody>
 <?php foreach ($rows as $row): ?><tr>
 <td><?= (int)$row['id']; ?></td><td><a href="order.php?id=<?= (int)$row['order_id']; ?>"><?= htmlspecialchars($row['order_number']); ?></a></td>
-<td><?= htmlspecialchars($row['sku']); ?></td><td><?= htmlspecialchars($row['name']); ?></td><td><?= htmlspecialchars($row['change_quantity']); ?></td><td><?= htmlspecialchars($row['inventory_name']); ?></td><td><?= htmlspecialchars($row['created_at']); ?></td>
+<td><?= htmlspecialchars($row['sku']); ?></td><td><?= htmlspecialchars($row['name']); ?></td><td><?= htmlspecialchars($row['change_quantity']); ?></td><td><?= htmlspecialchars($row['inventory_name']); ?></td><td data-order="<?= dateSortValue($row['created_at']) ?>"><?= htmlspecialchars($row['created_at']); ?></td>
 </tr><?php endforeach; ?>
 </tbody></table></div>
 <?php require_once '../../includes/footer.php'; ?>

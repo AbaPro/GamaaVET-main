@@ -1,14 +1,15 @@
 <?php
 require_once '../../includes/auth.php';
 require_once '../../includes/functions.php';
+require_once __DIR__ . '/transfer_receivers.php';
 
 if (!hasPermission('inventories.transfer')) {
     setAlert('danger', 'You do not have permission to access this page.');
     redirect('../../dashboard.php');
 }
 
-$page_title = 'Transfer Items Between Inventories';
-require_once '../../includes/header.php';
+$sourceScope = getInventoryScopeSql('i');
+$destinationScope = getInventoryChannelScopeSql('i');
 
 // Handle transfer submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -24,8 +25,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('transfer.php');
     }
 
-    if (!canAccessInventory($from_inventory_id) || !canAccessInventory($to_inventory_id)) {
-        setAlert('danger', 'Both inventories must belong to the currently selected region.');
+    $route = $conn->prepare("SELECT 1 FROM inventories i JOIN inventories destination ON destination.id = ?
+        WHERE i.id = ? AND i.is_active = 1 AND destination.is_active = 1 AND $sourceScope AND "
+        . getInventoryChannelScopeSql('destination'));
+    $route->bind_param('ii', $to_inventory_id, $from_inventory_id);
+    $route->execute();
+    if (!$route->get_result()->num_rows) {
+        setAlert('danger', 'Choose an assigned source and a destination in the current login channel.');
         redirect('transfer.php');
     }
 
@@ -36,8 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('transfer.php');
     }
 
-    if (!userHasPermissionKey($receiver_id, 'inventories.transfer.receive')) {
-        setAlert('danger', 'The selected receiver is not allowed to receive inventory transfers.');
+    if (!isset(inventoryTransferReceivers($to_inventory_id)[$receiver_id])) {
+        setAlert('danger', 'The selected receiver needs access to the destination and permission to receive transfers.');
         redirect('transfer.php');
     }
 
@@ -95,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($quantity > 0) {
                 if (!canAddProductToInventory($from_inventory_id, $product_id)
-                    || !canAddProductToInventory($to_inventory_id, $product_id)) {
+                    || !isProductAllowedInInventory($to_inventory_id, $product_id)) {
                     throw new Exception('A selected product is outside the current channel.');
                 }
                 $item_sql = "INSERT INTO transfer_items (transfer_id, product_id, quantity) VALUES (?, ?, ?)";
@@ -153,13 +159,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Transfers are allowed only between inventories in the selected login channel.
-$inventoryScope = getInventoryChannelScopeSql('i');
-$inventories_sql = "SELECT i.id, i.name FROM inventories i WHERE i.is_active = 1 AND $inventoryScope ORDER BY i.name";
-$inventories_result = $conn->query($inventories_sql);
+$inventories_result = $conn->query("SELECT i.id, i.name FROM inventories i WHERE i.is_active = 1 AND $sourceScope ORDER BY i.name");
+$destinations = $conn->query("SELECT i.id, i.name, i.location_id FROM inventories i WHERE i.is_active = 1 AND $destinationScope ORDER BY i.name");
 
 // Only users who can actually act on the transfer may be assigned as receiver.
-$receiverCandidates = getUsersWithPermission('inventories.transfer.receive');
+$receiverCandidates = inventoryTransferReceivers();
+$page_title = 'Transfer Items Between Inventories';
+require_once '../../includes/header.php';
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -184,10 +190,8 @@ $receiverCandidates = getUsersWithPermission('inventories.transfer.receive');
                     <label for="to_inventory_id" class="form-label">To Inventory</label>
                     <select class="form-select" id="to_inventory_id" name="to_inventory_id" required>
                         <option value="">-- Select Destination Inventory --</option>
-                        <?php 
-                        $inventories_result->data_seek(0); // Reset pointer
-                        while ($inventory = $inventories_result->fetch_assoc()): ?>
-                            <option value="<?php echo $inventory['id']; ?>"><?php echo htmlspecialchars($inventory['name']); ?></option>
+                        <?php while ($inventory = $destinations->fetch_assoc()): ?>
+                            <option value="<?= (int)$inventory['id'] ?>" data-location="<?= (int)$inventory['location_id'] ?>"><?= e($inventory['name']) ?></option>
                         <?php endwhile; ?>
                     </select>
                 </div>
@@ -199,10 +203,10 @@ $receiverCandidates = getUsersWithPermission('inventories.transfer.receive');
                     <select class="form-select" id="receiver_id" name="receiver_id" required>
                         <option value="">-- Select Receiving User --</option>
                         <?php foreach ($receiverCandidates as $candidate): ?>
-                            <option value="<?php echo (int)$candidate['id']; ?>"><?php echo htmlspecialchars($candidate['name']); ?></option>
+                            <option value="<?= $candidate['id'] ?>" data-admin="<?= (int)$candidate['is_admin'] ?>" data-locations="<?= e(implode(',', $candidate['locations'])) ?>"><?= e($candidate['name']) ?></option>
                         <?php endforeach; ?>
                     </select>
-                    <small class="text-muted">This user is notified and must confirm the transfer. Stock moves only after they confirm.</small>
+                    <small class="text-muted">Choose a destination to see eligible receivers. Stock moves after the receiver confirms.</small>
                     <?php if (empty($receiverCandidates)): ?>
                         <div class="text-danger small mt-1">No users hold the "Receive Transfers" permission yet. Grant it in Roles &amp; Permissions first.</div>
                     <?php endif; ?>
@@ -308,6 +312,21 @@ $receiverCandidates = getUsersWithPermission('inventories.transfer.receive');
 <?php require_once '../../includes/footer.php'; ?>
 
 <script>
+const transferDestination = document.getElementById('to_inventory_id');
+const transferReceiver = document.getElementById('receiver_id');
+function updateTransferReceivers() {
+    const location = transferDestination.selectedOptions[0]?.dataset.location;
+    for (const option of transferReceiver.options) {
+        if (!option.value) continue;
+        const eligible = Boolean(location) && (option.dataset.admin === '1' || option.dataset.locations.split(',').includes(location));
+        option.disabled = !eligible;
+        option.hidden = !eligible;
+    }
+    if (transferReceiver.selectedOptions[0]?.disabled) transferReceiver.value = '';
+}
+transferDestination.addEventListener('change', updateTransferReceivers);
+updateTransferReceivers();
+
 function escapeHtml(value) {
     return $('<div>').text(value == null ? '' : String(value)).html();
 }

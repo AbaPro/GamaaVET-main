@@ -2,7 +2,7 @@
 
 /** A read-only lookup; selecting a product never creates products or changes stock. */
 function manufacturing_primary_availability(PDO $pdo, int $finalProductId, int $locationId = 0): array {
-    $scope = getInventoryChannelScopeSql('i');
+    $scope = getInventoryScopeSql('i');
     $stmt = $pdo->prepare("SELECT mp.primary_product_id, p.name, COALESCE(SUM(ip.quantity), 0) AS quantity
         FROM manufacturing_primary_products mp JOIN products p ON p.id = mp.primary_product_id AND p.type = 'primary'
         LEFT JOIN inventories i ON i.system_key = 'manufacturing_primary' AND i.is_active = 1 AND i.direct_sale IS NULL

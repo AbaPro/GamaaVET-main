@@ -103,6 +103,10 @@ function manufacturing_get_step_handover_note($stepKey) {
     return $steps[$stepKey]['handover'] ?? '';
 }
 
+function manufacturing_get_quality_assignments(array $step): array {
+    return json_decode($step['quality_assignments_json'] ?? '[]', true) ?? [];
+}
+
 function manufacturing_status_badge_class($status) {
     switch ($status) {
         case 'in_progress':
@@ -366,6 +370,20 @@ function manufacturing_build_step_document_html($order, $orderStep, $formula, $c
             $html .= '</tbody></table>';
         }
         $prepImageStmt->close();
+    }
+
+    if ($stepKey === 'quality') {
+        $assignments = manufacturing_get_quality_assignments($orderStep);
+        $html .= '<h4>Quality Validation Responsibilities</h4>';
+        $html .= '<table><thead><tr><th>Name</th><th>Responsibilities</th></tr></thead><tbody>';
+        if (!$assignments) {
+            $html .= '<tr><td colspan="2">No responsibilities recorded.</td></tr>';
+        }
+        foreach ($assignments as $assignment) {
+            $html .= '<tr><td>' . htmlspecialchars($assignment['name']) . '</td><td>'
+                . nl2br(htmlspecialchars($assignment['responsibilities'])) . '</td></tr>';
+        }
+        $html .= '</tbody></table>';
     }
 
     // Add Quality Validation Checklist for quality step
@@ -866,7 +884,7 @@ function manufacturing_get_finished_goods_inventories($conn, array $order) {
     }
 
     $stmt = $conn->prepare("SELECT i.id, i.name FROM inventories i
-        WHERE i.location_id = ? AND i.is_active = 1 AND i.system_key IS NULL AND " . getInventoryChannelScopeSql('i') . "
+        WHERE i.location_id = ? AND i.is_active = 1 AND i.system_key IS NULL AND " . getInventoryScopeSql('i') . "
         ORDER BY i.name");
     $stmt->bind_param('i', $locationId);
     $stmt->execute();
@@ -1154,7 +1172,7 @@ function manufacturing_detect_order_audit_notes($conn, $order, $steps) {
                    FROM inventory_products ip
                    JOIN inventories inv ON inv.id = ip.inventory_id
                    WHERE ip.product_id = msc.product_id AND inv.location_id = ?
-                     AND inv.is_active = 1 AND inv.system_key IS NULL AND " . getInventoryChannelScopeSql('inv') . "
+                     AND inv.is_active = 1 AND inv.system_key IS NULL AND " . getInventoryScopeSql('inv') . "
                ), 0) AS available_qty
         FROM manufacturing_sourcing_components msc
         LEFT JOIN products p ON p.id = msc.product_id

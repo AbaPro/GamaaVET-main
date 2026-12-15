@@ -111,8 +111,8 @@ unset($exp);
                                 <td class="small text-muted"><?= htmlspecialchars($exp['account_name'] ?? 'Gamma Vet') ?></td>
                                 <td class="fw-bold"><?= $sym ?> <?= number_format($exp['amount'], 2) ?></td>
                                 <td><span class="badge bg-info"><?= ucfirst($exp['recurrence_interval']) ?></span></td>
-                                <td><?= date('M j, Y', strtotime($exp['expense_date'])) ?></td>
-                                <td>
+                                <td data-order="<?= dateSortValue($exp['expense_date']) ?>"><?= date('M j, Y', strtotime($exp['expense_date'])) ?></td>
+                                <td data-order="<?= dateSortValue($exp['next_due_date']) ?>">
                                     <?php if ($exp['next_due_date']): ?>
                                         <?php if ($exp['is_overdue']): ?>
                                             <span class="badge bg-danger">

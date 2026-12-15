@@ -80,13 +80,13 @@ require_once '../../includes/header.php';
             <input type="hidden" name="csrf_token" value="<?= e($_SESSION['currency_settings_token']) ?>">
             <input type="hidden" name="action" value="save_rates">
             <div class="table-responsive"><table class="table">
-                <thead><tr><th>Currency</th><th>EGP per 1 unit</th><th>Last updated</th></tr></thead>
+                <thead><tr><th>Currency</th><th>EGP per 1 unit</th><th data-date-sort>Last updated</th></tr></thead>
                 <tbody><?php foreach ($currencies as $code => $currency): ?>
                     <tr><td><?= e($code . ' — ' . $currency['name']) ?></td><td>
                         <?php if ($code !== 'EGP' && $canManageRates): ?>
                             <input aria-label="<?= e($code) ?> rate to EGP" type="number" class="form-control" name="rates[<?= e($code) ?>]" min="0.0001" max="999999.9999" step="0.0001" value="<?= e($currency['rate_to_egp']) ?>" placeholder="Not configured">
                         <?php else: ?><?= e($code === 'EGP' ? '1.0000 (base currency)' : ($currency['rate_to_egp'] ?? 'Not configured')) ?><?php endif; ?>
-                    </td><td><?= e($currency['rate_updated_at'] ?? '—') ?></td></tr>
+                    </td><td data-order="<?= dateSortValue($currency['rate_updated_at'] ?? null) ?>"><?= e($currency['rate_updated_at'] ?? '—') ?></td></tr>
                 <?php endforeach; ?></tbody>
             </table></div>
             <?php if ($canManageRates): ?><button class="btn btn-primary" type="submit">Save rates</button><?php endif; ?>

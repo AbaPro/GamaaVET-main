@@ -232,7 +232,7 @@ $productsTableColspan = 8 + ($showUnitColumn ? 1 : 0) + ($showSellingPriceColumn
 
 // Fetch all active inventories (1 query)
 $inventories = [];
-$invResult = $conn->query("SELECT id, name FROM inventories i WHERE is_active = 1 AND " . getInventoryChannelScopeSql('i') . " ORDER BY name");
+$invResult = $conn->query("SELECT id, name FROM inventories i WHERE is_active = 1 AND " . getInventoryScopeSql('i') . " ORDER BY name");
 if ($invResult) {
     while ($invRow = $invResult->fetch_assoc()) {
         $inventories[] = $invRow;
@@ -286,8 +286,8 @@ $currentReturnUrl = 'index.php' . (!empty($returnQuery) ? '?' . http_build_query
         <a href="upload.php" class="btn btn-info me-2">
             <i class="fas fa-upload"></i> Bulk Upload
         </a>
-        <a href="export.php<?php echo '?' . http_build_query(array_merge($_GET, ['format' => 'excel'])); ?>" class="btn btn-success me-2" title="Download product details for all records matching the product filters">
-            <i class="fas fa-file-excel"></i> Download Excel
+        <a href="export.php<?php echo '?' . http_build_query(array_merge($_GET, ['format' => 'excel'])); ?>" class="btn btn-success me-2" data-full-export-for="productsTable" title="Download product details for all records matching the product filters">
+            <i class="fas fa-file-excel"></i> Download Filtered Excel
         </a>
         <?php if (productsSupportArchiving()): ?>
             <?php
@@ -370,12 +370,12 @@ $currentReturnUrl = 'index.php' . (!empty($returnQuery) ? '?' . http_build_query
         <div id="bulkActions" class="d-none ms-auto">
             <?php if (!$showArchived && $filterType === 'material' && hasPermission('products.edit')): ?>
             <button type="button" class="btn btn-sm btn-outline-primary" id="btnBulkUnit" data-bs-toggle="modal" data-bs-target="#bulkUnitModal">
-                <i class="fas fa-balance-scale me-1"></i> Set Unit (<span class="selected-count">0</span>)
+                <i class="fas fa-balance-scale me-1"></i> Set Unit (<span data-table-selection-count>0</span> on this page)
             </button>
             <?php endif; ?>
             <?php if (!$showArchived && hasPermission('products.delete')): ?>
             <button type="button" class="btn btn-sm btn-danger" id="btnBulkDelete">
-                <i class="fas fa-trash me-1"></i> Remove (<span id="selectedCount">0</span>)
+                <i class="fas fa-trash me-1"></i> Remove (<span data-table-selection-count>0</span> on this page)
             </button>
             <?php endif; ?>
         </div>
@@ -386,7 +386,7 @@ $currentReturnUrl = 'index.php' . (!empty($returnQuery) ? '?' . http_build_query
 <div class="card">
     <div class="card-body">
         <div class="table-responsive">
-            <table class="table js-datatable table-hover" id="productsTable" data-table-state-save="true">
+            <table class="table js-datatable table-hover" id="productsTable" data-table-state-save="true" data-table-bulk-actions="bulkActions">
                 <thead>
                     <tr>
                         <th width="40"><input type="checkbox" class="form-check-input" id="selectAll"></th>
@@ -800,7 +800,7 @@ $currentReturnUrl = 'index.php' . (!empty($returnQuery) ? '?' . http_build_query
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="text-muted">The selected unit will be applied to <strong><span class="selected-count">0</span></strong> raw material(s). Blank units on their historical purchase-order lines will also be filled.</p>
+                    <p class="text-muted">The selected unit will be applied to <strong><span id="bulkUnitSelectedCount">0</span></strong> raw material(s). Blank units on their historical purchase-order lines will also be filled.</p>
                     <label for="bulk_unit" class="form-label">Unit</label>
                     <select class="form-select" id="bulk_unit" name="unit" required>
                         <option value="">-- Select Unit --</option>
@@ -1099,57 +1099,14 @@ $currentReturnUrl = 'index.php' . (!empty($returnQuery) ? '?' . http_build_query
             editModal.show();
         });
 
-        // Bulk selection and action logic
-        const selectAll = document.getElementById('selectAll');
-        const bulkActions = document.getElementById('bulkActions');
-        const selectedCount = document.getElementById('selectedCount');
+        const table = document.getElementById('productsTable');
         const btnBulkDelete = document.getElementById('btnBulkDelete');
         const btnBulkUnit = document.getElementById('btnBulkUnit');
-
-        const updateBulkActions = () => {
-            const checkedCount = document.querySelectorAll('.row-select:checked').length;
-            if (selectedCount) selectedCount.textContent = checkedCount;
-            document.querySelectorAll('.selected-count').forEach(el => {
-                el.textContent = checkedCount;
-            });
-            if (bulkActions) {
-                if (checkedCount > 0) {
-                    bulkActions.classList.remove('d-none');
-                } else {
-                    bulkActions.classList.add('d-none');
-                }
-            }
-        };
-
-        if (selectAll) {
-            selectAll.addEventListener('change', function() {
-                // Dynamically find all row checkboxes because DataTables can add/remove them
-                const rowCheckboxes = document.querySelectorAll('.row-select');
-                rowCheckboxes.forEach(cb => {
-                    cb.checked = this.checked;
-                });
-                updateBulkActions();
-            });
-        }
-
-        // Use event delegation for individual row checkboxes to support DataTables paging/re-rendering
-        document.addEventListener('change', function(e) {
-            if (e.target && e.target.classList.contains('row-select')) {
-                updateBulkActions();
-                
-                // Update selectAll state if one is unchecked
-                if (!e.target.checked && selectAll) {
-                    selectAll.checked = false;
-                } else if (selectAll) {
-                    const allChecked = document.querySelectorAll('.row-select:not(:checked)').length === 0;
-                    selectAll.checked = allChecked;
-                }
-            }
-        });
+        const getSelectedIds = () => Array.from(table.querySelectorAll('tbody input.row-select:checked'), checkbox => checkbox.value);
 
         if (btnBulkDelete) {
             btnBulkDelete.addEventListener('click', function() {
-                const selectedIds = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
+                const selectedIds = getSelectedIds();
                 if (selectedIds.length === 0) return;
 
                 if (confirm(`Remove ${selectedIds.length} selected products? Used products will be archived safely; only completely unused products are deleted permanently.`)) {
@@ -1179,9 +1136,10 @@ $currentReturnUrl = 'index.php' . (!empty($returnQuery) ? '?' . http_build_query
 
         if (btnBulkUnit) {
             btnBulkUnit.addEventListener('click', function() {
-                const selectedIds = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
+                const selectedIds = getSelectedIds();
                 const container = document.getElementById('bulkUnitProductIds');
                 if (!container) return;
+                document.getElementById('bulkUnitSelectedCount').textContent = selectedIds.length;
                 container.innerHTML = '';
                 selectedIds.forEach(id => {
                     const input = document.createElement('input');

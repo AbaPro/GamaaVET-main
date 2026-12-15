@@ -45,9 +45,10 @@ if (isset($_GET['edit'])) {
 }
 
 // Use the same location visibility rules as manufacturing and inventory.
-$locations = $pdo->query("SELECT id, name FROM locations l WHERE is_active = 1 AND " . getLocationChannelScopeSql('l') . " ORDER BY name")
+$locations = $pdo->query("SELECT id, name FROM locations l WHERE is_active = 1 AND " . getLocationScopeSql('l') . " ORDER BY name")
     ->fetchAll(PDO::FETCH_ASSOC);
 $allowedWarehouseLocations = array_column($locations, 'name', 'name');
+$inventoryScope = getInventoryScopeSql('stock_inventory');
 
 // Handle form submission
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
@@ -441,9 +442,10 @@ require_once '../../includes/header.php';
                                     <?php
                                     $stock = $pdo->query(
                                         "
-                                        SELECT SUM(quantity) 
-                                        FROM inventory_products 
-                                        WHERE product_id = " . (int)$product['id']
+                                        SELECT SUM(ip.quantity)
+                                        FROM inventory_products ip
+                                        JOIN inventories stock_inventory ON stock_inventory.id = ip.inventory_id
+                                        WHERE $inventoryScope AND ip.product_id = " . (int)$product['id']
                                     )->fetchColumn();
                                     echo $stock ? number_format($stock) : '0';
                                     ?>

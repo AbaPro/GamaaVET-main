@@ -1,32 +1,6 @@
 <?php
-// modules/products/view.php
-// require_once __DIR__ . '/../../includes/config.php';
-require_once __DIR__ . '/../../includes/auth.php';
-require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/product_details_data.php';
 
-if (!hasPermission('products.view')) {
-    setAlert('danger', 'You do not have permission to access this page.');
-    redirect('../../dashboard.php');
-}
-
-// Check if product ID is provided
-if (!isset($_GET['id'])) {
-    header("Location: ../products/");
-    exit();
-}
-
-$product_id = intval($_GET['id']);
-if (!canAccessProduct($product_id)) {
-    setAlert('danger', 'You do not have permission to view this product.');
-    redirect('index.php?type=final');
-}
-
-// Fetch product details
-$product = getProductById($product_id);
-if (!$product) {
-    header("Location: ../products/");
-    exit();
-}
 $costDetail = getCalculatedProductCostDetails([$product_id])[$product_id] ?? [
     'value' => $product['cost_price'] ?? null,
     'source' => 'manual',
@@ -36,17 +10,6 @@ $costDetail = getCalculatedProductCostDetails([$product_id])[$product_id] ?? [
 $category = getCategoryById($product['category_id']);
 $subcategory = $product['subcategory_id'] ? getCategoryById($product['subcategory_id']) : null;
 
-$customerName = null;
-if (!empty($product['customer_id'])) {
-    $customerStmt = $conn->prepare("SELECT name FROM customers WHERE id = ?");
-    $customerStmt->bind_param("i", $product['customer_id']);
-    $customerStmt->execute();
-    $customerResult = $customerStmt->get_result();
-    $customerRow = $customerResult->fetch_assoc();
-    $customerName = $customerRow['name'] ?? null;
-    $customerStmt->close();
-}
-
 // Fetch inventory quantities
 $inventoryQuantities = getInventoryQuantitiesForProduct($product_id);
 
@@ -55,18 +18,6 @@ $components = [];
 if ($product['type'] == 'final' && !isSalesPersonUser() && ($_SESSION['login_region'] ?? 'factory') === 'factory') {
     $components = getProductComponents($product_id);
 }
-
-$normalizedDescription = $product['description'] ?? '';
-if (!empty($normalizedDescription)) {
-    $normalizedDescription = str_replace(["\\r\\n", "\\n", "\\r"], "\n", $normalizedDescription);
-}
-
-$uploadDir = __DIR__ . '/../../assets/uploads/products/';
-$productImageName = $product['image'] ?? '';
-$productImageFilePath = $productImageName ? $uploadDir . $productImageName : '';
-$productImageUrl = ($productImageName && file_exists($productImageFilePath))
-    ? '../../assets/uploads/products/' . rawurlencode($productImageName)
-    : null;
 
 // Set page title
 $pageTitle = "View Product: " . htmlspecialchars($product['name']);
@@ -79,9 +30,12 @@ include '../../includes/header.php';
     <div class="row">
         <div class="col-12">
             <div class="card mb-4">
-                <div class="card-header pb-0 d-flex justify-content-between align-items-center">
+                <div class="card-header pb-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <h6>Product Details</h6>
                     <div>
+                        <a href="print_product_card.php?id=<?= $product_id ?>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark">
+                            <i class="fas fa-print me-1" aria-hidden="true"></i>Print Product Card
+                        </a>
                         <a href="edit.php?id=<?= $product['id'] ?>" class="btn btn-primary btn-sm">Edit</a>
                         <a href="../products/" class="btn btn-secondary btn-sm">Back to List</a>
                     </div>
@@ -198,7 +152,52 @@ include '../../includes/header.php';
                             <?php endif; ?>
                         </div>
                     </div>
-                    
+
+                    <?php if ($canViewPackagingOptions): ?>
+                        <section class="mt-4" aria-labelledby="productPackagingOptions">
+                            <h6 class="mb-3" id="productPackagingOptions">Packaging Options</h6>
+                            <?php if (!$packagingOptions): ?>
+                                <p class="text-muted mb-0">No packaging options found for this product.</p>
+                            <?php else: ?>
+                                <div class="row g-3">
+                                    <?php foreach ($packagingOptions as $option): ?>
+                                        <div class="col-lg-6">
+                                            <div class="border rounded p-3 h-100">
+                                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                                    <div>
+                                                        <h6 class="mb-1"><?= htmlspecialchars($option['name']) ?></h6>
+                                                        <div class="text-muted small"><?= $option['product_id'] === null ? 'Shared by customer' : 'Product-specific' ?></div>
+                                                    </div>
+                                                    <span class="badge <?= $option['is_active'] ? 'bg-success' : 'bg-secondary' ?>">
+                                                        <?= $option['is_active'] ? 'Active' : 'Inactive' ?>
+                                                    </span>
+                                                </div>
+                                                <?php if (!empty($option['description'])): ?>
+                                                    <p class="small mt-2 mb-0"><?= nl2br(htmlspecialchars($option['description'])) ?></p>
+                                                <?php endif; ?>
+                                                <?php if ($option['items']): ?>
+                                                    <ul class="list-group list-group-flush mt-2">
+                                                        <?php foreach ($option['items'] as $item): ?>
+                                                            <li class="list-group-item px-0 d-flex justify-content-between gap-3">
+                                                                <span><?= htmlspecialchars($item['name']) ?></span>
+                                                                <span class="text-nowrap">
+                                                                    <?= rtrim(rtrim(number_format((float)$item['quantity'], 3, '.', ''), '0'), '.') ?>
+                                                                    <?= htmlspecialchars($item['unit'] ?? '') ?>
+                                                                </span>
+                                                            </li>
+                                                        <?php endforeach; ?>
+                                                    </ul>
+                                                <?php else: ?>
+                                                    <p class="text-muted small mt-2 mb-0">No materials listed.</p>
+                                                <?php endif; ?>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </section>
+                    <?php endif; ?>
+
                     <div class="row mt-4">
                         <div class="col-12">
                             <h6>Inventory Quantities</h6>

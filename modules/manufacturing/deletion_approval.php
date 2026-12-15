@@ -61,7 +61,8 @@ function manufacturingDeletionRecord($type, $id, $lock = false) {
     global $pdo;
     $config = manufacturingDeletionConfig($type);
     if (!$config || $id < 1) throw new DomainException('Invalid manufacturing record.');
-    $stmt = $pdo->prepare("SELECT * FROM `{$config['table']}` WHERE id = ?" . ($lock ? ' FOR UPDATE' : ''));
+    $scope = $type === 'order' ? ' AND ' . getLocationReferenceScopeSql('record.location_id') : '';
+    $stmt = $pdo->prepare("SELECT * FROM `{$config['table']}` record WHERE id = ?$scope" . ($lock ? ' FOR UPDATE' : ''));
     $stmt->execute([$id]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$row || ($config['customer'] && !canAccessCustomer((int)$row['customer_id']))) {

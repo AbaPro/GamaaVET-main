@@ -7,9 +7,17 @@ if (!hasPermission('locations.view')) {
     redirect('../../dashboard.php');
 }
 
-// Handle delete request BEFORE headers are sent
-if (isset($_GET['delete']) && is_numeric($_GET['delete'])) {
-    $id = sanitize($_GET['delete']);
+$canEditLocation = hasPermission('locations.edit');
+$canCreateLocation = hasPermission('locations.create');
+$_SESSION['location_edit_token'] ??= bin2hex(random_bytes(32));
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete'])) {
+    $token = $_POST['location_edit_token'] ?? '';
+    if (!$canEditLocation || !is_string($token) || !hash_equals($_SESSION['location_edit_token'], $token)) {
+        http_response_code(403);
+        exit('Invalid location request.');
+    }
+    $id = (int)$_POST['delete'];
     if (!canAccessLocation($id)) {
         setAlert('danger', 'Location unavailable in this channel.');
         redirect('index.php');
@@ -45,16 +53,18 @@ if (isset($_GET['delete']) && is_numeric($_GET['delete'])) {
 $page_title = 'Locations Management';
 require_once '../../includes/header.php';
 
-// Fetch all locations
-$sql = "SELECT * FROM locations l WHERE " . getLocationChannelScopeSql('l') . " ORDER BY name";
+// Fetch locations available to the current user.
+$sql = "SELECT * FROM locations l WHERE " . getLocationScopeSql('l') . " ORDER BY name";
 $result = $conn->query($sql);
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h2>Locations</h2>
+    <?php if ($canCreateLocation): ?>
     <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addLocationModal">
         <i class="fas fa-plus"></i> Add Location
     </button>
+    <?php endif; ?>
 </div>
 
 <div class="card">
@@ -75,7 +85,7 @@ $result = $conn->query($sql);
                         <?php while ($row = $result->fetch_assoc()): ?>
                             <tr>
                                 <td><?php echo $row['id']; ?></td>
-                                <td><?php echo e($row['name']); ?></td>
+                                <td><a href="view.php?id=<?= (int)$row['id'] ?>"><?= e($row['name']) ?></a></td>
                                 <td><?php echo e($row['address']); ?></td>
                                 <td>
                                     <span class="badge bg-<?php echo $row['is_active'] ? 'success' : 'secondary'; ?>">
@@ -83,6 +93,10 @@ $result = $conn->query($sql);
                                     </span>
                                 </td>
                                 <td>
+                                    <a class="btn btn-sm btn-outline-primary" href="view.php?id=<?= (int)$row['id'] ?>">
+                                        <i class="fas fa-eye"></i> Details
+                                    </a>
+                                    <?php if ($canEditLocation): ?>
                                     <button class="btn btn-sm btn-outline-warning edit-location" 
                                             data-id="<?php echo $row['id']; ?>"
                                             data-name="<?php echo e($row['name']); ?>"
@@ -91,10 +105,13 @@ $result = $conn->query($sql);
                                             data-active="<?php echo $row['is_active']; ?>">
                                         <i class="fas fa-edit"></i> Edit
                                     </button>
-                                    <a href="index.php?delete=<?php echo $row['id']; ?>" class="btn btn-sm btn-outline-danger" 
-                                       onclick="return confirm('Are you sure you want to delete this location?')">
-                                        <i class="fas fa-trash"></i> Delete
-                                    </a>
+                                    <form method="post" class="d-inline" onsubmit="return confirm('Are you sure you want to delete this location?')">
+                                        <input type="hidden" name="location_edit_token" value="<?= e($_SESSION['location_edit_token']) ?>">
+                                        <button class="btn btn-sm btn-outline-danger" name="delete" value="<?= (int)$row['id'] ?>">
+                                            <i class="fas fa-trash"></i> Delete
+                                        </button>
+                                    </form>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endwhile; ?>
@@ -114,6 +131,7 @@ $result = $conn->query($sql);
     <div class="modal-dialog">
         <div class="modal-content">
             <form action="create.php" method="POST">
+                <input type="hidden" name="location_edit_token" value="<?= e($_SESSION['location_edit_token']) ?>">
                 <div class="modal-header">
                     <h5 class="modal-title" id="addLocationModalLabel">Add New Location</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -150,6 +168,7 @@ $result = $conn->query($sql);
     <div class="modal-dialog">
         <div class="modal-content">
             <form action="edit.php" method="POST">
+                <input type="hidden" name="location_edit_token" value="<?= e($_SESSION['location_edit_token']) ?>">
                 <input type="hidden" id="edit_id" name="id">
                 <div class="modal-header">
                     <h5 class="modal-title" id="editLocationModalLabel">Edit Location</h5>

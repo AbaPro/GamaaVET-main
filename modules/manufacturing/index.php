@@ -45,7 +45,7 @@ if ($productResult) {
     }
 }
 
-$whereClauses = [$customerScope];
+$whereClauses = [$customerScope, getLocationReferenceScopeSql('mo.location_id')];
 
 if ($statusFilter) {
     $whereClauses[] = "mo.status = '" . $conn->real_escape_string($statusFilter) . "'";

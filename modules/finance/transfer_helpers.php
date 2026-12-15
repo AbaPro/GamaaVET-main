@@ -1,5 +1,23 @@
 <?php
 
+function canAcceptFinanceTransfers() {
+    return hasPermission('finance.transfers.accept') || hasPermission('finance.transfers.approve');
+}
+
+function canViewAllFinanceTransfers() {
+    return hasPermission('finance.transfers.create')
+        || hasPermission('finance.transfers.approve')
+        || hasPermission('finance.transfers.delete');
+}
+
+function financeTransferViewScopeSql() {
+    $scope = financeTransferScopeSql('f');
+    if (!canViewAllFinanceTransfers()) {
+        $scope .= ' AND f.assigned_approver_id = ' . (int)($_SESSION['user_id'] ?? 0);
+    }
+    return $scope;
+}
+
 function financeTransferTypeLabel($type) {
     return [
         'safe' => 'Safe',

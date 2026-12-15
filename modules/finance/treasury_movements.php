@@ -194,7 +194,7 @@ require_once '../../includes/header.php';
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
-                    <tr><th><?= $groupBy === 'month' ? 'Month' : 'Day'; ?></th><th>Currency</th><th class="text-end">Movements</th><th class="text-end">Money In</th><th class="text-end">Money Out</th><th class="text-end">Net</th><th class="text-end">Closing Balance</th></tr>
+                    <tr><th data-date-sort aria-sort="descending"><?= $groupBy === 'month' ? 'Month' : 'Day'; ?></th><th>Currency</th><th class="text-end">Movements</th><th class="text-end">Money In</th><th class="text-end">Money Out</th><th class="text-end">Net</th><th class="text-end">Closing Balance</th></tr>
                 </thead>
                 <tbody>
                     <?php if (!$periodRows): ?>
@@ -202,7 +202,7 @@ require_once '../../includes/header.php';
                     <?php endif; ?>
                     <?php foreach ($periodRows as $row): $net = $row['in'] - $row['out']; ?>
                         <tr>
-                            <td class="fw-semibold"><?= e(treasuryPeriodLabel($row['period'], $groupBy)); ?></td>
+                            <td class="fw-semibold" data-order="<?= dateSortValue($groupBy === 'month' ? $row['period'] . '-01' : $row['period']); ?>"><?= e(treasuryPeriodLabel($row['period'], $groupBy)); ?></td>
                             <td><span class="badge bg-light text-dark border"><?= e($row['currency']); ?></span></td>
                             <td class="text-end"><?= number_format($row['count']); ?></td>
                             <td class="text-end text-success"><?= e(formatCurrency($row['in'], $row['currency'])); ?></td>

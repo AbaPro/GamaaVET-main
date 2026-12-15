@@ -8,6 +8,11 @@ if (!hasPermission('locations.edit')) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = $_POST['location_edit_token'] ?? '';
+    if (!is_string($token) || $token === '' || !hash_equals($_SESSION['location_edit_token'] ?? '', $token)) {
+        http_response_code(403);
+        exit('Invalid location request.');
+    }
     $id = sanitize($_POST['id']);
     if (!canAccessLocation($id) || !isLocationNameAllowedInCurrentChannel($_POST['name'])) {
         setAlert('danger', 'Location unavailable in this channel.');

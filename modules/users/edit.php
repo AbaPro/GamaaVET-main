@@ -103,6 +103,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'bank_ids' => $_POST['bank_ids'] ?? [],
         'is_active' => $is_active
     ];
+    if (isset($_POST['location_assignments_present'])) {
+        $updateData['location_assignments_present'] = $_POST['location_assignments_present'];
+        $updateData['location_ids'] = $_POST['location_ids'] ?? [];
+    }
     
     // Only include password if it's being changed
     if (!empty($_POST['password'])) {
@@ -117,6 +121,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['message'] = ['type' => 'danger', 'text' => $e->getMessage()];
         header("Location: edit.php?id=$id");
         exit();
+    } catch (mysqli_sql_exception $e) {
+        error_log($e->getMessage());
+        $updated = false;
     }
     if ($updated) {
         if (!isLoggedIn()) {
@@ -225,6 +232,7 @@ include __DIR__ . '/../../includes/header.php';
                         </div>
                         <?php renderUserSafeAccessForm($user); ?>
                         <?php renderUserBankAccessForm($user); ?>
+                        <?php renderUserLocationAccessForm($user); ?>
                         <div class="row mt-4">
                             <div class="col-12">
                                 <button type="submit" class="btn btn-primary">Update User</button>

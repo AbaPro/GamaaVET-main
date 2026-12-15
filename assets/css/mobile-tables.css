@@ -1,4 +1,35 @@
 /* Shared by the application layout and the standalone customer portal. */
+.date-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.date-sort-control:hover {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.date-sort-indicator::after {
+  content: '↕';
+}
+
+th[aria-sort="ascending"] .date-sort-indicator::after {
+  content: '↑';
+}
+
+th[aria-sort="descending"] .date-sort-indicator::after {
+  content: '↓';
+}
+
 @media screen and (max-width: 991px) {
   .mobile-table-scroll {
     max-width: 100%;

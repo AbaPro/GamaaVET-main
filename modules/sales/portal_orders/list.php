@@ -151,7 +151,7 @@ require_once '../../../includes/header.php';
                             <tr>
                                 <td><?= (int)$portalOrder['id'] ?></td>
                                 <td><?= htmlspecialchars($portalOrder['customer_name']) ?></td>
-                                <td><?= date('M d, Y H:i', strtotime($portalOrder['created_at'])) ?></td>
+                                <td data-order="<?= dateSortValue($portalOrder['created_at']) ?>"><?= date('M d, Y H:i', strtotime($portalOrder['created_at'])) ?></td>
                                 <td>
                                     <span class="badge <?= $statusClassMap[$portalOrder['status']] ?? 'bg-secondary' ?>">
                                         <?= $statusLabelMap[$portalOrder['status']] ?? ucfirst($portalOrder['status']) ?>

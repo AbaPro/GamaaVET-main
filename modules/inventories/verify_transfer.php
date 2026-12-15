@@ -35,7 +35,7 @@ try {
     $transfer = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
-    if (!$transfer) {
+    if (!$transfer || !canAccessInventoryTransfer($transfer_id)) {
         throw new Exception('Transfer not found.');
     }
 

@@ -116,7 +116,7 @@ require_once '../../includes/header.php';
     <div class="table-responsive">
         <table class="table table-striped table-hover align-middle">
             <thead><tr>
-                <th><?= $metric === 'material' ? 'Purchase Order' : 'Order'; ?></th><th><?= $metric === 'revenue' ? 'Payment Date' : 'Date'; ?></th><th><?= $metric === 'material' ? 'Vendor' : 'Customer'; ?></th>
+                <th><?= $metric === 'material' ? 'Purchase Order' : 'Order'; ?></th><th data-date-sort aria-sort="descending"><?= $metric === 'revenue' ? 'Payment Date' : 'Date'; ?></th><th><?= $metric === 'material' ? 'Vendor' : 'Customer'; ?></th>
                 <?php if ($metric === 'revenue'): ?>
                     <th>Method</th><th>Reference</th><th>Currency</th><th class="text-end">Amount</th>
                 <?php elseif ($metric === 'cogs'): ?>
@@ -134,7 +134,7 @@ require_once '../../includes/header.php';
                             <a href="<?= $metric === 'material' ? '../purchases/po_details.php' : '../sales/order_details.php'; ?>?id=<?= (int)$row['id']; ?>"><?= e($label); ?></a>
                         <?php else: ?><?= e($label); ?><?php endif; ?>
                     </td>
-                    <td class="text-nowrap"><?= e($row['order_date']); ?></td>
+                    <td class="text-nowrap" data-order="<?= dateSortValue($row['order_date']) ?>"><?= e($row['order_date']); ?></td>
                     <td><?= e(($metric === 'material' ? $row['vendor_name'] : $row['customer_name']) ?? ''); ?></td>
                     <?php if ($metric === 'revenue'): ?>
                         <td><?= e(ucfirst($row['payment_method'])); ?></td><td><?= e($row['reference'] ?? ''); ?></td><td><?= e($row['currency']); ?></td>

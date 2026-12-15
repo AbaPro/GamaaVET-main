@@ -153,7 +153,7 @@ if ($canViewPODetails && $purchase_orders) {
                     <?php if ($canDeletePO): ?>
                     <div id="bulkActions" class="col-md-12 d-none">
                         <button type="button" class="btn btn-danger" id="btnBulkDelete">
-                            <i class="fas fa-trash me-1"></i> Bulk Delete (<span id="selectedCount">0</span>)
+                            <i class="fas fa-trash me-1"></i> Bulk Delete (<span data-table-selection-count>0</span> on this page)
                         </button>
                     </div>
                     <?php endif; ?>
@@ -161,7 +161,8 @@ if ($canViewPODetails && $purchase_orders) {
             </form>
             
             <div class="table-responsive">
-                <table class="table js-datatable table-striped table-hover"
+                <table id="purchaseOrdersTable" class="table js-datatable table-striped table-hover"
+                       data-table-bulk-actions="bulkActions"
                        data-export-name="Purchase Orders"
                        data-export-line-headers="<?= htmlspecialchars(json_encode($poExportHeaders), ENT_QUOTES, 'UTF-8') ?>"
                        data-export-once-columns='["Total","Paid","Balance"]'>
@@ -213,7 +214,7 @@ if ($canViewPODetails && $purchase_orders) {
                                 </td>
                                 <td><?= htmlspecialchars($po['vendor_name']) ?></td>
                                 <td><?= htmlspecialchars($po['warehouse_location'] ?? 'N/A') ?></td>
-                                <td><?= date('M d, Y', strtotime($po['order_date'])) ?></td>
+                                <td data-order="<?= dateSortValue($po['order_date']) ?>"><?= date('M d, Y', strtotime($po['order_date'])) ?></td>
                                 <?php if ($canViewPrices): ?>
                                 <td><?= number_format($po['total_amount'], 2) ?></td>
                                 <td><?= number_format($po['paid_amount'], 2) ?></td>
@@ -367,48 +368,14 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    // Bulk selection logic
-    const selectAll = document.getElementById('selectAll');
-    const bulkActions = document.getElementById('bulkActions');
-    const selectedCount = document.getElementById('selectedCount');
+});
+
+document.addEventListener('DOMContentLoaded', function () {
     const btnBulkDelete = document.getElementById('btnBulkDelete');
-
-    const updateBulkActions = () => {
-        const checkedCount = document.querySelectorAll('.row-select:checked').length;
-        if (selectedCount) selectedCount.textContent = checkedCount;
-        if (bulkActions) {
-            if (checkedCount > 0) {
-                bulkActions.classList.remove('d-none');
-            } else {
-                bulkActions.classList.add('d-none');
-            }
-        }
-    };
-
-    if (selectAll) {
-        selectAll.addEventListener('change', function() {
-            document.querySelectorAll('.row-select').forEach(cb => {
-                cb.checked = this.checked;
-            });
-            updateBulkActions();
-        });
-    }
-
-    document.addEventListener('change', function(e) {
-        if (e.target && e.target.classList.contains('row-select')) {
-            updateBulkActions();
-            if (!e.target.checked && selectAll) {
-                selectAll.checked = false;
-            } else if (selectAll) {
-                const allChecked = document.querySelectorAll('.row-select:not(:checked)').length === 0;
-                selectAll.checked = allChecked;
-            }
-        }
-    });
-
     if (btnBulkDelete) {
+        const table = document.getElementById('purchaseOrdersTable');
         btnBulkDelete.addEventListener('click', function() {
-            const selectedIds = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
+            const selectedIds = Array.from(table.querySelectorAll('tbody input.row-select:checked'), checkbox => checkbox.value);
             if (selectedIds.length === 0) return;
 
             if (confirm(`Request approval to delete ${selectedIds.length} selected POs? Records remain unchanged until approval.`)) {

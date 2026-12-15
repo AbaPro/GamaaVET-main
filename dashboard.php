@@ -22,7 +22,7 @@ $canViewSalesPrices = hasPermission('sales.orders.price.view');
 $dashboardOrderJoins = " JOIN customers dashboard_customer ON dashboard_customer.id = o.customer_id
                          LEFT JOIN factories dashboard_factory ON dashboard_factory.id = dashboard_customer.factory_id ";
 $dashboardOrderScope = getCustomerChannelScopeSql('dashboard_customer', 'dashboard_factory');
-$dashboardInventoryScope = getInventoryChannelScopeSql('i');
+$dashboardInventoryScope = getInventoryScopeSql('i');
 $dashboardProductScope = getProductChannelScopeSql('p', 'product_customer', 'product_factory');
 $receivablesSummary = getCustomerReceivablesSummary();
 ?>
@@ -124,8 +124,8 @@ $receivablesSummary = getCustomerReceivablesSummary();
                         <div>
                             <h6 class="card-title">Low Stock Items</h6>
                             <?php
-                            // Counts distinct products whose TOTAL stock across locations is at/below minimum,
-                            // not per-location rows, so a product split across bins isn't over-counted or misflagged.
+                            // Count products whose stock summed across accessible warehouses is at or below minimum.
+                            $lowStockScope = getInventoryScopeSql('stock_inventory');
                             $sql = "SELECT COUNT(DISTINCT p.id) AS total
                                     FROM inventory_products ip
                                     JOIN inventories i ON i.id = ip.inventory_id
@@ -135,7 +135,9 @@ $receivablesSummary = getCustomerReceivablesSummary();
                                     WHERE $dashboardInventoryScope
                                       AND $dashboardProductScope
                                       AND p.min_stock_level > 0
-                                      AND (SELECT COALESCE(SUM(ip2.quantity),0) FROM inventory_products ip2 WHERE ip2.product_id = p.id) <= p.min_stock_level";
+                                      AND (SELECT COALESCE(SUM(ip2.quantity),0) FROM inventory_products ip2
+                                           JOIN inventories stock_inventory ON stock_inventory.id = ip2.inventory_id
+                                           WHERE ip2.product_id = p.id AND $lowStockScope) <= p.min_stock_level";
                             $result = $conn->query($sql);
                             $low_stock = (int)($result->fetch_assoc()['total'] ?? 0);
                             ?>
@@ -279,7 +281,7 @@ $receivablesSummary = getCustomerReceivablesSummary();
 	                            <tr>
 	                                <th>Order ID</th>
 	                                <th>Customer</th>
-	                                <th>Date</th>
+	                                <th data-date-sort aria-sort="descending">Date</th>
                                     <?php if ($canViewSalesPrices): ?>
 	                                <th>Amount</th>
                                     <?php endif; ?>
@@ -301,7 +303,7 @@ $receivablesSummary = getCustomerReceivablesSummary();
 	                                    echo '<tr>
 		                                            <td>' . htmlspecialchars($row['internal_id']) . '</td>
 		                                            <td>' . htmlspecialchars($row['customer_name']) . '</td>
-		                                            <td>' . date('d M Y', strtotime($row['order_date'])) . '</td>'
+		                                            <td data-order="' . dateSortValue($row['order_date']) . '">' . date('d M Y', strtotime($row['order_date'])) . '</td>'
                                                 . ($canViewSalesPrices ? '<td>' . number_format((float)$row['total_amount'], 2) . '</td>' : '') .
                                                 '
 		                                            <td><span class="badge bg-' . getStatusColor($row['status']) . '">' . ucfirst(str_replace('-', ' ', $row['status'])) . '</span></td>

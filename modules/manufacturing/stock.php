@@ -52,7 +52,7 @@ function manufacturing_deduct_sourcing_stock(PDO $pdo, int $orderId): void {
 function manufacturing_withdraw_component_stock(PDO $pdo, array $order, array $component, float $quantity): void {
     if (!$pdo->inTransaction()) throw new LogicException('Material withdrawals require a transaction.');
     $remaining = $quantity;
-    $scope = getInventoryChannelScopeSql('i');
+    $scope = getInventoryScopeSql('i');
     $stock = $pdo->prepare("SELECT ip.inventory_id, ip.quantity FROM inventory_products ip
         JOIN inventories i ON i.id = ip.inventory_id
         WHERE ip.product_id = ? AND i.location_id = ? AND i.is_active = 1 AND i.system_key IS NULL

@@ -3,6 +3,7 @@
 
     const TABLE_SELECTOR = 'table.js-datatable';
     const ACTION_HEADER_PATTERN = /^(action|actions)$/i;
+    const SELECT_ALL_TITLE = 'Select all rows on this page';
 
     function normaliseText(value) {
         return String(value == null ? '' : value)
@@ -69,8 +70,8 @@
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.className = 'form-check-input js-table-select-all';
-        checkbox.setAttribute('aria-label', 'Select all filtered rows in ' + tableLabel);
-        checkbox.title = 'Select all filtered rows';
+        checkbox.setAttribute('aria-label', SELECT_ALL_TITLE + ' in ' + tableLabel);
+        checkbox.title = SELECT_ALL_TITLE;
         return checkbox;
     }
 
@@ -121,8 +122,8 @@
                 headerCell.appendChild(selectAll);
             } else {
                 selectAll.classList.add('js-table-select-all');
-                selectAll.setAttribute('aria-label', 'Select all filtered rows in ' + tableLabel);
-                selectAll.title = 'Select all filtered rows';
+                selectAll.setAttribute('aria-label', SELECT_ALL_TITLE + ' in ' + tableLabel);
+                selectAll.title = SELECT_ALL_TITLE;
             }
 
             bodyRows.forEach(function (row, index) {
@@ -242,18 +243,31 @@
         }
     }
 
-    function getFilteredRowNodes(api) {
-        return api.rows({ search: 'applied', order: 'current', page: 'all' }).nodes().toArray();
+    function getFilteredRowNodes(api, page = 'all') {
+        return api.rows({ search: 'applied', order: 'current', page: page }).nodes().toArray();
     }
 
     function getRowCheckbox(row) {
         return row.querySelector('input.js-table-row-select');
     }
 
-    function updateSelectionUi(table, api, toolbar) {
+    function isRowSelected(row) {
+        return getRowCheckbox(row)?.checked;
+    }
+
+    function getPageCheckboxes(api) {
+        return getFilteredRowNodes(api, 'current').map(getRowCheckbox).filter(Boolean);
+    }
+
+    function updateHeaderCheckbox(selectAll, checkedCount, totalCount) {
+        selectAll.checked = totalCount > 0 && checkedCount === totalCount;
+        selectAll.indeterminate = checkedCount > 0 && checkedCount < totalCount;
+        selectAll.disabled = totalCount === 0;
+    }
+
+    function updateSelectionUi(table, api, toolbar, fullExportControls) {
         const filteredRows = getFilteredRowNodes(api);
-        const checkboxes = filteredRows.map(getRowCheckbox).filter(Boolean);
-        const selectedCount = checkboxes.filter(function (checkbox) { return checkbox.checked; }).length;
+        const selectedCount = filteredRows.filter(isRowSelected).length;
         const selectAll = table.querySelector('thead input.js-table-select-all');
         const filteredButton = toolbar.querySelector('.js-export-filtered');
         const selectedButton = toolbar.querySelector('.js-export-selected');
@@ -261,14 +275,19 @@
         const selectedCountElement = toolbar.querySelector('.js-export-selected-count');
 
         if (selectAll) {
-            selectAll.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
-            selectAll.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
-            selectAll.disabled = checkboxes.length === 0;
+            const checkboxes = getPageCheckboxes(api);
+            const checkedCount = checkboxes.filter(function (checkbox) { return checkbox.checked; }).length;
+            updateHeaderCheckbox(selectAll, checkedCount, checkboxes.length);
         }
 
-        filteredButton.disabled = filteredRows.length === 0;
+        filteredButton.hidden = selectedCount > 0;
+        selectedButton.hidden = selectedCount === 0;
+        filteredButton.disabled = filteredRows.length === 0 || filteredButton.hidden;
         selectedButton.disabled = selectedCount === 0;
         selectedCountElement.textContent = String(selectedCount);
+        fullExportControls.forEach(function (control) {
+            control.hidden = selectedCount > 0;
+        });
     }
 
     function cellText(cell) {
@@ -322,12 +341,9 @@
         }, []);
 
         const filteredRows = getFilteredRowNodes(api);
-        const rows = selectedOnly ? filteredRows.filter(function (row) {
-            const checkbox = getRowCheckbox(row);
-            return checkbox && checkbox.checked;
-        }) : filteredRows;
+        const rows = selectedOnly ? filteredRows.filter(isRowSelected) : filteredRows;
 
-        if (!rows.length || !exportIndexes.length) {
+        if (!rows.length || !exportIndexes.length || (!selectedOnly && filteredRows.some(isRowSelected))) {
             return;
         }
 
@@ -380,13 +396,17 @@
         toolbar.className = 'table-export-toolbar d-flex flex-wrap align-items-center gap-2 mb-3';
         toolbar.innerHTML = ''
             + '<button type="button" class="btn btn-sm btn-success js-export-filtered">'
-            + '<i class="fas fa-file-csv me-1" aria-hidden="true"></i>Download CSV (<span class="js-export-filtered-count">0</span> records)'
+            + '<i class="fas fa-file-csv me-1" aria-hidden="true"></i>Download filtered CSV '
+            + '(<span class="js-export-filtered-count">0</span> records)'
             + '</button>'
             + '<button type="button" class="btn btn-sm btn-outline-success js-export-selected" disabled>'
             + '<i class="fas fa-check-square me-1" aria-hidden="true"></i>Download selected CSV '
             + '(<span class="js-export-selected-count">0</span>)'
             + '</button>'
-            + '<span class="small text-muted">Downloads all records matching your filters across every page. Select checkboxes to download specific records. Product details are included where available.</span>';
+            + '<span class="small text-muted js-export-help"></span>';
+        const hasExportLines = JSON.parse(table.dataset.exportLineHeaders || '[]').length > 0;
+        toolbar.querySelector('.js-export-help').textContent = 'Checked rows stay selected across pages.'
+            + (hasExportLines ? ' An order with multiple products has one CSV row per product.' : '');
 
         const wrapper = table.closest('.dataTables_wrapper');
         if (wrapper) {
@@ -406,29 +426,70 @@
     }
 
     function bindSelection(table, api, toolbar) {
+        const fullExportControls = table.id
+            ? Array.from(document.querySelectorAll('[data-full-export-for]')).filter(function (control) {
+                return control.dataset.fullExportFor === table.id;
+            }) : [];
+        const update = function () { updateSelectionUi(table, api, toolbar, fullExportControls); };
         const selectAll = table.querySelector('thead input.js-table-select-all');
         if (selectAll) {
             selectAll.addEventListener('change', function () {
-                getFilteredRowNodes(api).forEach(function (row) {
-                    const checkbox = getRowCheckbox(row);
-                    if (checkbox) {
-                        checkbox.checked = selectAll.checked;
-                    }
+                getPageCheckboxes(api).forEach(function (checkbox) {
+                    checkbox.checked = selectAll.checked;
                 });
-                updateSelectionUi(table, api, toolbar);
+                update();
             });
         }
 
         table.addEventListener('change', function (event) {
             if (event.target.matches('input.js-table-row-select')) {
-                updateSelectionUi(table, api, toolbar);
+                update();
             }
         });
 
-        api.on('draw search', function () {
-            updateSelectionUi(table, api, toolbar);
+        api.on('draw search', update);
+        update();
+    }
+
+    function bindBulkActions(table, api) {
+        const actionsId = table.dataset.tableBulkActions;
+        if (!actionsId) {
+            return;
+        }
+
+        const actions = document.getElementById(actionsId);
+        const counts = actions?.querySelectorAll('[data-table-selection-count]');
+        const selectAll = table.querySelector('thead input[type="checkbox"]');
+        const update = function () {
+            const checkedCount = table.querySelectorAll('tbody input.row-select:checked').length;
+            if (actions) {
+                actions.classList.toggle('d-none', checkedCount === 0);
+                counts.forEach(function (count) { count.textContent = String(checkedCount); });
+            }
+            if (!api && selectAll) {
+                updateHeaderCheckbox(selectAll, checkedCount, table.querySelectorAll('tbody input.row-select').length);
+            }
+        };
+
+        if (api) {
+            api.on('draw', update);
+        } else if (selectAll) {
+            selectAll.addEventListener('change', function () {
+                if (table.dataset.tableToolsReady !== 'true') {
+                    table.querySelectorAll('tbody input.row-select').forEach(function (checkbox) {
+                        checkbox.checked = selectAll.checked;
+                    });
+                }
+            });
+        }
+
+        table.addEventListener('change', function (event) {
+            if ((api || table.dataset.tableToolsReady !== 'true')
+                && (event.target === selectAll || event.target.matches('input.row-select'))) {
+                update();
+            }
         });
-        updateSelectionUi(table, api, toolbar);
+        update();
     }
 
     function initialiseTable(table) {
@@ -493,15 +554,20 @@
 
         const toolbar = createToolbar(table, api);
         bindSelection(table, api, toolbar);
+        bindBulkActions(table, api);
         table.dataset.tableToolsReady = 'true';
     }
 
     function init() {
-        if (!$ || !$.fn || typeof $.fn.DataTable === 'undefined') {
-            return;
-        }
-
-        document.querySelectorAll(TABLE_SELECTOR).forEach(initialiseTable);
+        const hasDataTables = $ && $.fn && typeof $.fn.DataTable === 'function';
+        document.querySelectorAll(TABLE_SELECTOR).forEach(function (table) {
+            if (hasDataTables) {
+                initialiseTable(table);
+            } else if (table.dataset.tableBulkActions && table.dataset.nativeBulkSelectionReady !== 'true') {
+                bindBulkActions(table);
+                table.dataset.nativeBulkSelectionReady = 'true';
+            }
+        });
     }
 
     window.GamaaTableTools = { init: init };

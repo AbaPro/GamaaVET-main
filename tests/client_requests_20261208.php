@@ -58,6 +58,7 @@ $created = [
     'sessions' => [],
     'vendors' => [],
     'pos' => [],
+    'locations' => [],
     'inventories' => [],
     'products' => [],
     'transfers' => [],
@@ -236,19 +237,67 @@ try {
     // =========================================================================
     // 3. Inventory Transfers — Print, Signed Receipt Upload, & Reject/Needs Edit
     // =========================================================================
-    $pdo->prepare("INSERT INTO inventories (name, is_active) VALUES (?, 1)")->execute([$tag . ' Source WH']);
+    $locationStmt = $pdo->prepare('INSERT INTO locations (name, is_active) VALUES (?, 1)');
+    foreach (['source', 'destination'] as $label) {
+        $locationStmt->execute([$tag . ' ' . $label]);
+        $created['locations'][] = (int)$pdo->lastInsertId();
+    }
+    [$sourceLocation, $destinationLocation] = $created['locations'];
+    $warehouseStmt = $pdo->prepare('INSERT INTO inventories (name, location_id, is_active) VALUES (?, ?, 1)');
+    $warehouseStmt->execute([$tag . ' Source WH', $sourceLocation]);
     $srcInv = (int)$pdo->lastInsertId();
     $created['inventories'][] = $srcInv;
 
-    $pdo->prepare("INSERT INTO inventories (name, is_active) VALUES (?, 1)")->execute([$tag . ' Dest WH']);
+    $warehouseStmt->execute([$tag . ' Dest WH', $destinationLocation]);
     $dstInv = (int)$pdo->lastInsertId();
     $created['inventories'][] = $dstInv;
+    $warehouseStmt->execute([$tag . ' Local WH', $sourceLocation]);
+    $sameLocationInv = (int)$pdo->lastInsertId();
+    $created['inventories'][] = $sameLocationInv;
 
     $pdo->prepare("INSERT INTO inventory_products (inventory_id, product_id, quantity) VALUES (?, ?, 50)")
         ->execute([$srcInv, $productId]);
 
-    $sender = $makeUser('tr_sender', ['region.factory', 'inventories.transfer']);
-    $receiver = $makeUser('tr_receiver', ['region.factory', 'inventories.transfer.receive']);
+    $sender = $makeUser('tr_sender', ['region.factory', 'inventories.transfer', 'inventories.view', 'purchases.receive']);
+    $receiver = $makeUser('tr_receiver', ['region.factory', 'inventories.transfer.receive', 'inventories.view', 'notifications.view', 'purchases.receive']);
+    $manager = $makeUser('location_manager', ['region.factory', 'locations.view', 'locations.edit', 'users.manage']);
+    $assign = $pdo->prepare('INSERT INTO user_location_assignments (user_id, location_id) VALUES (?, ?)');
+    $assign->execute([$sender['user_id'], $sourceLocation]);
+    $assign->execute([$manager['user_id'], $destinationLocation]);
+
+    [$status, $inventoryList] = httpCall($receiver['session'], 'modules/inventories/index.php');
+    check($status === 200 && !str_contains($inventoryList, $tag), 'Unassigned user sees no location inventory');
+    $locationUrl = 'modules/locations/view.php?id=' . $destinationLocation;
+    [$status, $locationPage] = httpCall($manager['session'], $locationUrl);
+    preg_match('/name="location_assignment_token" value="([^"]+)"/', $locationPage, $locationToken);
+    check($status === 200 && isset($locationToken[1]), 'Location details displays the user assignment form');
+    [$status] = httpCall($manager['session'], $locationUrl, [
+        'location_assignment_token' => $locationToken[1],
+        'user_ids' => [$receiver['user_id'], $manager['user_id']],
+    ]);
+    check($status === 302, 'Location details saves several assigned users');
+    [$status, $inventoryList] = httpCall($receiver['session'], 'modules/inventories/index.php');
+    check($status === 200 && str_contains($inventoryList, $tag . ' Dest WH') && !str_contains($inventoryList, $tag . ' Source WH'),
+        'Assignment updates the inventory list in an existing session');
+    [$status] = httpCall($receiver['session'], 'modules/inventories/view.php?id=' . $srcInv);
+    check($status === 302, 'Direct inventory URL requires the inventory location');
+
+    $localReference = 'LOCAL-' . $tag;
+    $pdo->prepare("INSERT INTO inventory_transfers (transfer_reference, from_inventory_id, to_inventory_id, status, requested_by)
+        VALUES (?, ?, ?, 'pending', ?)")->execute([$localReference, $srcInv, $sameLocationInv, $sender['user_id']]);
+    $localTransfer = (int)$pdo->lastInsertId();
+    $created['transfers'][] = $localTransfer;
+    $pdo->prepare("INSERT INTO notifications (type, title, message, module, entity_type, entity_id, created_for_user_id)
+        VALUES ('inventory_transfer_pending', ?, '', 'inventories', 'inventory_transfer', ?, ?)")
+        ->execute([$localReference, $localTransfer, $receiver['user_id']]);
+    [, $listBody] = httpCall($receiver['session'], 'modules/inventories/transfers_list.php');
+    check(!str_contains($listBody, $localReference), 'A transfer within another location is absent from the list');
+    [$status] = httpCall($receiver['session'], 'modules/inventories/transfer_details.php?id=' . $localTransfer);
+    check($status === 302, 'A transfer within another location is unavailable by direct URL');
+    [$status] = httpCall($receiver['session'], 'modules/inventories/print_transfer.php?id=' . $localTransfer);
+    check($status !== 200, 'Printing a transfer also requires an assigned endpoint');
+    [, $notificationBody] = httpCall($receiver['session'], 'modules/notifications/index.php');
+    check(!str_contains($notificationBody, $localReference), 'An unrelated transfer notification is hidden from its recipient');
 
     $getStock = function (int $invId) use ($pdo, $productId): float {
         $q = $pdo->prepare('SELECT COALESCE(quantity, 0) FROM inventory_products WHERE inventory_id = ? AND product_id = ?');
@@ -295,6 +344,7 @@ try {
     [$stRecvGet, $recvBody] = httpCall($receiver['session'], 'modules/inventories/receive_transfer.php?id=' . $tr1['id']);
     check($stRecvGet === 200 && str_contains($recvBody, 'Print Receive Form') && str_contains($recvBody, 'name="receipt_image[]"'),
         'GET receive_transfer.php renders Print button + upload form without moving stock');
+    check(!str_contains($recvBody, 'Source Available'), 'Cross-location receiver cannot see the source stock balance');
     check($getStock($srcInv) === 50.0 && $getStock($dstInv) === 0.0, 'GET receive_transfer.php does NOT move stock');
 
     preg_match('/name="inventory_request_token" value="([^"]+)"/', $recvBody, $invTokenMatch);
@@ -329,9 +379,12 @@ try {
     check($tr1After['status'] === 'transferred' && $tr1After['receiver_notes'] === 'All 12 units received in good condition',
         'Transfer status updated to transferred and receiver_notes saved');
 
-    $imgRow = $pdo->query('SELECT file_path, stage FROM inventory_transfer_images WHERE inventory_transfer_id = ' . (int)$tr1['id'])->fetch(PDO::FETCH_ASSOC);
+    $imgRow = $pdo->query('SELECT id, file_path, stage FROM inventory_transfer_images WHERE inventory_transfer_id = ' . (int)$tr1['id'])->fetch(PDO::FETCH_ASSOC);
     check($imgRow && $imgRow['stage'] === 'receipt' && is_file(__DIR__ . '/../' . $imgRow['file_path']),
         'Signed receipt image saved with stage=receipt');
+    $imageUrl = 'modules/inventories/transfer_image.php?id=' . $imgRow['id'];
+    check(httpCall($receiver['session'], $imageUrl)[0] === 200 && httpCall($receiver['session'], $imgRow['file_path'])[0] === 403,
+        'Transfer images use the authorized route and block static links');
 
     // 3e. Second transfer -> Receiver marks as Needs Edit / Reject with mandatory reason.
     httpCall($sender['session'], 'modules/inventories/transfer.php', [
@@ -371,6 +424,47 @@ try {
     check($stEditClosed === 302 && str_contains($editClosedHeaders, 'transfer_details.php?id=' . $tr2['id']),
         'Rejected transfer is closed and cannot be edited');
 
+    $poItem = (int)$pdo->query("SELECT id FROM purchase_order_items WHERE purchase_order_id = $poId")->fetchColumn();
+    $pdo->prepare("UPDATE purchase_order_items SET received_quantity = 3 WHERE id = ?")->execute([$poItem]);
+    $pdo->prepare("UPDATE purchase_orders SET status = 'partially-received' WHERE id = ?")->execute([$poId]);
+    $pdo->prepare('UPDATE inventory_products SET quantity = quantity + 1 WHERE inventory_id = ? AND product_id = ?')->execute([$srcInv, $productId]);
+    $pdo->prepare('UPDATE inventory_products SET quantity = quantity + 2 WHERE inventory_id = ? AND product_id = ?')->execute([$dstInv, $productId]);
+    logInventoryStockChange($srcInv, $productId, 1, 38, 39, 'purchase_receipt', $poItem);
+    logInventoryStockChange($dstInv, $productId, 2, 12, 14, 'purchase_receipt', $poItem);
+    $undoForm = ['po_id' => $poId, 'transaction_date' => date('Y-m-d')];
+    httpCall($sender['session'], 'modules/purchases/undo_receipt.php', $undoForm);
+    check($getStock($srcInv) === 39.0 && $getStock($dstInv) === 14.0, 'Receipt reversal rolls back when one receipt warehouse is outside the user’s assignment');
+
+    $userUrl = 'modules/users/edit.php?id=' . $receiver['user_id'];
+    [$status, $userPage] = httpCall($manager['session'], $userUrl);
+    preg_match('/name="safe_access_token" value="([^"]+)"/', $userPage, $userToken);
+    check($status === 200 && isset($userToken[1]) && str_contains($userPage, 'Factory Locations'),
+        'User edit page displays the location assignment form');
+    $receiverRecord = $pdo->query('SELECT * FROM users WHERE id = ' . $receiver['user_id'])->fetch(PDO::FETCH_ASSOC);
+    $userForm = [
+        'name' => $receiverRecord['name'],
+        'username' => $receiverRecord['username'],
+        'email' => $receiverRecord['email'],
+        'role_id' => $receiverRecord['role_id'],
+        'is_active' => 'on',
+        'safe_access_token' => $userToken[1],
+        'safe_access_mode' => 'all',
+        'bank_access_mode' => 'all',
+        'location_assignments_present' => 1,
+    ];
+    [$status] = httpCall($manager['session'], $userUrl, $userForm + [
+        'location_ids' => [$sourceLocation, $destinationLocation],
+    ]);
+    check($status === 302 && httpCall($receiver['session'], 'modules/inventories/view.php?id=' . $srcInv)[0] === 200
+        && httpCall($receiver['session'], 'modules/inventories/view.php?id=' . $dstInv)[0] === 200,
+        'User edit grants access to several locations in the current session');
+    httpCall($receiver['session'], 'modules/purchases/undo_receipt.php', $undoForm);
+    check($getStock($srcInv) === 38.0 && $getStock($dstInv) === 12.0, 'Receipt reversal uses both original assigned warehouses');
+    [$status] = httpCall($manager['session'], $userUrl, $userForm);
+    $assignmentCheck = $pdo->query('SELECT COUNT(*) FROM user_location_assignments WHERE user_id = ' . $receiver['user_id']);
+    check($status === 302 && (int)$assignmentCheck->fetchColumn() === 0, 'User edit clears the same assignment created from location details');
+    check(httpCall($receiver['session'], $imageUrl)[0] === 404, 'Revoking location access also revokes transfer attachment access in the current session');
+
     echo "All client request checks passed.\n";
 } finally {
     // Restore sourcing password row
@@ -409,7 +503,12 @@ try {
         $pdo->prepare('DELETE FROM inventory_products WHERE inventory_id = ?')->execute([$invId]);
         $pdo->prepare('DELETE FROM inventories WHERE id = ?')->execute([$invId]);
     }
+    foreach ($created['locations'] as $locationId) {
+        $pdo->prepare('DELETE FROM inventories WHERE location_id = ?')->execute([$locationId]);
+        $pdo->prepare('DELETE FROM locations WHERE id = ?')->execute([$locationId]);
+    }
     foreach ($created['pos'] as $id) {
+        $pdo->prepare("DELETE FROM vendor_wallet_transactions WHERE reference_type = 'purchase_order' AND reference_id = ?")->execute([$id]);
         $pdo->prepare('DELETE FROM purchase_order_items WHERE purchase_order_id = ?')->execute([$id]);
         $pdo->prepare('DELETE FROM purchase_orders WHERE id = ?')->execute([$id]);
     }

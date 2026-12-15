@@ -21,7 +21,7 @@ function manufacturing_planning_quantity(float $quantity, string $unit): array {
 /** Read-only plan for scoped orders whose sourcing has not been completed. */
 function manufacturing_sourcing_plan(array $filters = [], bool $canViewNames = true): array {
     global $pdo;
-    $where = [getCustomerChannelScopeSql('c', 'customer_factory'),
+    $where = [getCustomerChannelScopeSql('c', 'customer_factory'), getLocationReferenceScopeSql('mo.location_id'),
         "mo.status NOT IN ('completed', 'cancelled')",
         "NOT EXISTS (SELECT 1 FROM manufacturing_order_steps ms WHERE ms.manufacturing_order_id = mo.id AND ms.step_key = 'sourcing' AND ms.status = 'completed')"];
     $params = [];

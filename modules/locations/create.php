@@ -8,6 +8,11 @@ if (!hasPermission('locations.create')) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = $_POST['location_edit_token'] ?? '';
+    if (!is_string($token) || $token === '' || !hash_equals($_SESSION['location_edit_token'] ?? '', $token)) {
+        http_response_code(403);
+        exit('Invalid location request.');
+    }
     $name = sanitize($_POST['name']);
     $address = sanitize($_POST['address']);
     $description = sanitize($_POST['description']);
@@ -36,12 +41,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $insert_stmt = $conn->prepare($insert_sql);
     $insert_stmt->bind_param("sssi", $name, $address, $description, $is_active);
     
-    if ($insert_stmt->execute()) {
+    $conn->begin_transaction();
+    try {
+        $insert_stmt->execute();
         $location_id = $insert_stmt->insert_id;
+        if (!isAdminUser()) {
+            $creator = (int)$_SESSION['user_id'];
+            $assignment = $conn->prepare('INSERT INTO user_location_assignments (user_id, location_id) VALUES (?, ?)');
+            $assignment->bind_param('ii', $creator, $location_id);
+            $assignment->execute();
+        }
+        $conn->commit();
         setAlert('success', 'Location added successfully.');
         logActivity("Added new location: $name (ID: $location_id)");
-    } else {
-        setAlert('danger', 'Error adding location: ' . $conn->error);
+    } catch (mysqli_sql_exception $error) {
+        $conn->rollback();
+        error_log($error->getMessage());
+        setAlert('danger', 'Error adding location. Try again.');
     }
     $insert_stmt->close();
 }

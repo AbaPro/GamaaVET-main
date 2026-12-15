@@ -49,9 +49,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     
     // Create user (accept role_id from form)
-    if (createUser($_POST)) {
-        $_SESSION['message'] = ['type' => 'success', 'text' => 'User created successfully'];
-    } else {
+    try {
+        $_SESSION['message'] = createUser($_POST)
+            ? ['type' => 'success', 'text' => 'User created successfully']
+            : ['type' => 'danger', 'text' => 'Failed to create user'];
+    } catch (DomainException $error) {
+        $_SESSION['message'] = ['type' => 'danger', 'text' => $error->getMessage()];
+    } catch (mysqli_sql_exception $error) {
+        error_log($error->getMessage());
         $_SESSION['message'] = ['type' => 'danger', 'text' => 'Failed to create user'];
     }
     

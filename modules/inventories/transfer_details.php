@@ -16,8 +16,7 @@ if (!isset($_GET['id']) || !is_numeric($_GET['id'])) {
 }
 
 $transfer_id = (int)$_GET['id'];
-$sourceScope = getInventoryChannelScopeSql('i1');
-$destinationScope = getInventoryChannelScopeSql('i2');
+$transferScope = getInventoryTransferScopeSql('i1', 'i2');
 
 $transfer_sql = "SELECT it.*,
                         i1.name as from_inventory,
@@ -42,7 +41,7 @@ $transfer_sql = "SELECT it.*,
                      FROM transfer_items
                      GROUP BY transfer_id
                  ) items ON items.transfer_id = it.id
-                 WHERE it.id = ? AND $sourceScope AND $destinationScope";
+                 WHERE it.id = ? AND $transferScope";
 $transfer_stmt = $conn->prepare($transfer_sql);
 $transfer_stmt->bind_param("i", $transfer_id);
 $transfer_stmt->execute();
@@ -57,7 +56,7 @@ if (!$transfer) {
 $transferImages = [];
 $hasImageStage = tableHasColumn('inventory_transfer_images', 'stage');
 $stageSelect = $hasImageStage ? ', iti.stage' : '';
-$tiStmt = $conn->prepare("SELECT iti.file_path, iti.original_name, iti.created_at, u.name AS uploaded_by_name$stageSelect
+$tiStmt = $conn->prepare("SELECT iti.id, iti.original_name, iti.created_at, u.name AS uploaded_by_name$stageSelect
                           FROM inventory_transfer_images iti
                           LEFT JOIN users u ON u.id = iti.created_by
                           WHERE iti.inventory_transfer_id = ?
@@ -82,7 +81,11 @@ $items_sql = "SELECT ti.*, p.name as product_name, p.sku, p.barcode, p.type, p.u
               WHERE ti.transfer_id = ?
               ORDER BY p.name";
 $items_stmt = $conn->prepare($items_sql);
-$items_stmt->bind_param("iii", $transfer['from_inventory_id'], $transfer['to_inventory_id'], $transfer_id);
+$sourceAccess = canAccessInventory((int)$transfer['from_inventory_id']);
+$destinationAccess = canAccessInventory((int)$transfer['to_inventory_id']);
+$sourceStockId = $sourceAccess ? $transfer['from_inventory_id'] : null;
+$destinationStockId = $destinationAccess ? $transfer['to_inventory_id'] : null;
+$items_stmt->bind_param("iii", $sourceStockId, $destinationStockId, $transfer_id);
 $items_stmt->execute();
 $items_result = $items_stmt->get_result();
 
@@ -108,16 +111,16 @@ $isAdmin = isAdminUser();
 $isAssignedReceiver = (int)$transfer['received_by'] === $currentUserId;
 $ownAction = $isAssignedReceiver || (int)$transfer['transferred_by'] === $currentUserId;
 
-$showReceiveActions = $status === 'pending'
+$showReceiveActions = $destinationAccess && $status === 'pending'
     && hasPermission('inventories.transfer.receive')
     && ($isAssignedReceiver || $isAdmin);
 $showVerifyActions = $status === 'transferred'
     && hasPermission('inventories.transfer.verify')
     && (!$ownAction || $isAdmin);
 $canCreateTransfer = hasPermission('inventories.transfer');
-$canEdit = $status !== 'rejected'
+$canEdit = $sourceAccess && $status !== 'rejected'
     && (($canCreateTransfer && (int)$transfer['requested_by'] === $currentUserId) || $isAdmin);
-$canDelete = ($canCreateTransfer && in_array($status, ['pending', 'rejected'], true)) || $isAdmin;
+$canDelete = $sourceAccess && (($canCreateTransfer && in_array($status, ['pending', 'rejected'], true)) || $isAdmin);
 
 $statusColors = [
     'pending' => 'warning',
@@ -294,8 +297,8 @@ require_once '../../includes/header.php';
                                         <?= $isReceiptImg ? 'Signed Receipt' : 'Transfer Image' ?>
                                     </span>
                                 </div>
-                                <a href="../../<?= htmlspecialchars($img['file_path']) ?>" target="_blank" rel="noopener">
-                                    <img src="../../<?= htmlspecialchars($img['file_path']) ?>" alt="Transfer image" class="img-fluid rounded border" style="max-height:180px;max-width:195px;object-fit:contain;">
+                                <a href="transfer_image.php?id=<?= (int)$img['id'] ?>" target="_blank" rel="noopener">
+                                    <img src="transfer_image.php?id=<?= (int)$img['id'] ?>" alt="Transfer image" class="img-fluid rounded border" style="max-height:180px;max-width:195px;object-fit:contain;">
                                 </a>
                                 <?php if (!empty($img['uploaded_by_name']) || !empty($img['created_at'])): ?>
                                     <div class="small text-muted mt-1">
@@ -330,8 +333,8 @@ require_once '../../includes/header.php';
                         <th>Category</th>
                         <th>Qty</th>
                         <th>Unit</th>
-                        <th>Source Now</th>
-                        <th>Destination Now</th>
+                        <?php if ($sourceAccess): ?><th>Source Now</th><?php endif; ?>
+                        <?php if ($destinationAccess): ?><th>Destination Now</th><?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
@@ -344,8 +347,8 @@ require_once '../../includes/header.php';
                             <td><?= htmlspecialchars(trim(($item['category_name'] ?? '-') . (!empty($item['subcategory_name']) ? ' / ' . $item['subcategory_name'] : ''))) ?></td>
                             <td><?= (float)$item['quantity'] ?></td>
                             <td><?= htmlspecialchars($item['unit'] ?: '-') ?></td>
-                            <td><?= $item['source_quantity'] !== null ? (float)$item['source_quantity'] : 0 ?></td>
-                            <td><?= $item['destination_quantity'] !== null ? (float)$item['destination_quantity'] : 0 ?></td>
+                            <?php if ($sourceAccess): ?><td><?= (float)($item['source_quantity'] ?? 0) ?></td><?php endif; ?>
+                            <?php if ($destinationAccess): ?><td><?= (float)($item['destination_quantity'] ?? 0) ?></td><?php endif; ?>
                         </tr>
                     <?php endwhile; ?>
                 </tbody>
@@ -366,7 +369,7 @@ require_once '../../includes/header.php';
                 <table class="table table-hover align-middle mb-0">
                     <thead>
                         <tr>
-                            <th>When</th>
+                            <th data-date-sort>When</th>
                             <th>Who</th>
                             <th>Action</th>
                             <th>Field</th>
@@ -383,7 +386,7 @@ require_once '../../includes/header.php';
                                     ?? [ucfirst(str_replace('_', ' ', $entry['action'])), 'secondary'];
                             ?>
                             <tr class="<?= $isLatest ? 'table-light fw-semibold' : '' ?>">
-                                <td class="text-nowrap"><?= date('M d, Y H:i', strtotime($entry['created_at'])) ?></td>
+                                <td class="text-nowrap" data-order="<?= dateSortValue($entry['created_at']) ?>"><?= date('M d, Y H:i', strtotime($entry['created_at'])) ?></td>
                                 <td><?= htmlspecialchars($entry['actor_name'] ?? 'System') ?></td>
                                 <td><span class="badge bg-<?= $actionColor ?>"><?= htmlspecialchars($actionLabel) ?></span></td>
                                 <td><?= !empty($entry['field_name']) ? htmlspecialchars($entry['field_name']) : '-' ?></td>

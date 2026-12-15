@@ -180,7 +180,7 @@ $customers = $pdo->query($customerSql)->fetchAll(PDO::FETCH_ASSOC);
                                     </a>
                                 </td>
                                 <td><?= htmlspecialchars($row['customer']); ?></td>
-                                <td><?= date('M j, Y', strtotime($row['order_date'])); ?></td>
+                                <td data-order="<?= dateSortValue($row['order_date']) ?>"><?= date('M j, Y', strtotime($row['order_date'])); ?></td>
                                 <td class="text-end fw-semibold"><?= number_format($totalAmount, 2); ?></td>
                                 <td class="text-end text-success"><?= number_format($paidAmount, 2); ?></td>
                                 <td class="text-end <?= $balance > 0 ? 'text-danger fw-bold' : 'text-muted' ?>">

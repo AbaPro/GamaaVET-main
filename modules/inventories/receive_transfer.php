@@ -16,8 +16,8 @@ if ($transfer_id <= 0) {
     redirect('transfers_list.php');
 }
 
-if (!canAccessInventoryTransfer($transfer_id)) {
-    setAlert('danger', 'Transfer not found in the currently selected region.');
+if (!canAccessInventoryTransfer($transfer_id, 'destination')) {
+    setAlert('danger', 'Transfer unavailable for receiving.');
     redirect('transfers_list.php');
 }
 
@@ -41,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $transfer = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
-        if (!$transfer) {
+        if (!$transfer || !canAccessInventoryTransfer($transfer_id, 'destination')) {
             throw new Exception('Transfer not found.');
         }
 
@@ -178,8 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // --- GET: Render the Receive Transfer workspace (Print -> Verify -> Upload & Confirm or Needs Edit / Reject) ---
-$sourceScope = getInventoryChannelScopeSql('i1');
-$destinationScope = getInventoryChannelScopeSql('i2');
+$transferScope = getInventoryTransferScopeSql('i1', 'i2', 'destination');
 $transfer_sql = "SELECT it.*,
                         i1.name AS from_inventory,
                         i2.name AS to_inventory,
@@ -197,7 +196,7 @@ $transfer_sql = "SELECT it.*,
                      FROM transfer_items
                      GROUP BY transfer_id
                  ) items ON items.transfer_id = it.id
-                 WHERE it.id = ? AND $sourceScope AND $destinationScope";
+                 WHERE it.id = ? AND $transferScope";
 $transfer_stmt = $conn->prepare($transfer_sql);
 $transfer_stmt->bind_param('i', $transfer_id);
 $transfer_stmt->execute();
@@ -231,7 +230,9 @@ $items_sql = "SELECT ti.*, p.name AS product_name, p.sku, p.type, p.unit,
               WHERE ti.transfer_id = ?
               ORDER BY p.name";
 $items_stmt = $conn->prepare($items_sql);
-$items_stmt->bind_param('ii', $transfer['from_inventory_id'], $transfer_id);
+$sourceAccess = canAccessInventory((int)$transfer['from_inventory_id']);
+$sourceStockId = $sourceAccess ? $transfer['from_inventory_id'] : null;
+$items_stmt->bind_param('ii', $sourceStockId, $transfer_id);
 $items_stmt->execute();
 $items = $items_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $items_stmt->close();
@@ -326,7 +327,7 @@ require_once '../../includes/header.php';
                         <th>Category</th>
                         <th>Quantity</th>
                         <th>Unit</th>
-                        <th>Source Available</th>
+                        <?php if ($sourceAccess): ?><th>Source Available</th><?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
@@ -339,7 +340,7 @@ require_once '../../includes/header.php';
                             <td><?= htmlspecialchars(trim(($item['category_name'] ?? '-') . (!empty($item['subcategory_name']) ? ' / ' . $item['subcategory_name'] : ''))) ?></td>
                             <td><strong><?= (float)$item['quantity'] ?></strong></td>
                             <td><?= htmlspecialchars($item['unit'] ?: '-') ?></td>
-                            <td><?= $item['source_quantity'] !== null ? (float)$item['source_quantity'] : 0 ?></td>
+                            <?php if ($sourceAccess): ?><td><?= (float)($item['source_quantity'] ?? 0) ?></td><?php endif; ?>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

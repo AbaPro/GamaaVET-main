@@ -168,7 +168,7 @@ $final_products_sql = "SELECT id, name, sku FROM products WHERE type = 'final' O
 $final_products_result = $conn->query($final_products_sql);
 
 // Get all active inventories
-$inventories_sql = "SELECT id, name FROM inventories i WHERE is_active = 1 AND i.system_key IS NULL AND " . getInventoryChannelScopeSql('i') . " ORDER BY name";
+$inventories_sql = "SELECT id, name FROM inventories i WHERE is_active = 1 AND i.system_key IS NULL AND " . getInventoryScopeSql('i') . " ORDER BY name";
 $inventories_result = $conn->query($inventories_sql);
 ?>
 

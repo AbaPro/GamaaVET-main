@@ -2,8 +2,14 @@
 require_once '../../includes/auth.php';
 require_once '../../config/database.php';
 
+$viewMode = ($_GET['view'] ?? 'invoice') === 'statement' ? 'statement' : 'invoice';
+
 // Permission check
-if (!hasPermission('sales.orders.print_invoice')) {
+$hasPrintPermission = $viewMode === 'statement'
+    ? hasPermission('sales.orders.print_statement')
+    : hasPermission('sales.orders.print_invoice');
+if (!$hasPrintPermission) {
+    http_response_code(403);
     die("You don't have permission to access this page");
 }
 
@@ -53,8 +59,6 @@ $stmt = $pdo->prepare("
 $stmt->execute([$order_id]);
 $returns = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$viewMode = $_GET['view'] ?? 'invoice';
-$viewMode = $viewMode === 'statement' ? 'statement' : 'invoice';
 $itemsSubtotal = array_reduce($items, function ($carry, $item) {
     return $carry + (float)$item['total_price'];
 }, 0);
@@ -98,11 +102,6 @@ if ($viewMode === 'statement') {
     $pdf->setRTL(true);
     $pdf->SetFont('aealarabiya', '', 18);
     $pdf->AddPage();
-
-    $logoPath = ROOT_PATH . '/' . getBrandLogoFile($_SESSION['login_region'] ?? 'factory');
-    if (file_exists($logoPath)) {
-        $pdf->Image($logoPath, 180, 10, 15, '', 'PNG');
-    }
 
     $pdf->Cell(0, 10, 'بيان الطلب', 0, 1, 'C');
     $pdf->Ln(5);

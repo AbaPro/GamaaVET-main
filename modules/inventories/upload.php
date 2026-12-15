@@ -8,7 +8,7 @@ if (!hasPermission('inventories.products.add')) {
     redirect('../../dashboard.php');
 }
 
-$inventoryScope = getInventoryChannelScopeSql('i');
+$inventoryScope = getInventoryScopeSql('i');
 $customerScope = getCustomerChannelScopeSql('c', 'f');
 $productScope = getProductChannelScopeSql('p', 'c', 'f');
 

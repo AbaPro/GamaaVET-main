@@ -79,7 +79,7 @@ require_once '../../includes/header.php';
             <td><span class="badge bg-secondary text-capitalize"><?= htmlspecialchars($t['status']) ?></span></td>
             <td><span class="badge bg-<?= $t['priority']==='urgent'?'danger':($t['priority']==='high'?'warning':'info') ?> text-capitalize"><?= htmlspecialchars($t['priority']) ?></span></td>
             <td><?= htmlspecialchars($t['assigned_role'] ?? '—') ?></td>
-            <td><?= formatDateTime($t['created_at']) ?></td>
+            <td data-order="<?= dateSortValue($t['created_at']) ?>"><?= formatDateTime($t['created_at']) ?></td>
             <td class="d-flex gap-1">
               <a href="view.php?id=<?= (int)$t['id'] ?>" class="btn btn-sm btn-outline-primary">Open</a>
               <?php if ($canDeleteTicket): ?>

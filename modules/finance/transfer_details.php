@@ -4,8 +4,8 @@ require_once '../../includes/functions.php';
 require_once __DIR__ . '/deletion_approval.php';
 require_once 'transfer_helpers.php';
 
-$canView = hasPermission('finance.transfers.create') || hasPermission('finance.transfers.approve') || hasPermission('finance.transfers.delete');
-if (!$canView) {
+$canAcceptTransfers = canAcceptFinanceTransfers();
+if (!$canAcceptTransfers && !canViewAllFinanceTransfers()) {
     setAlert('danger', 'Access denied.');
     redirect('../../dashboard.php');
 }
@@ -16,7 +16,7 @@ if (!$transferId) {
     redirect('transfers.php');
 }
 
-$transferScope = financeTransferScopeSql('f');
+$transferScope = financeTransferViewScopeSql();
 $stmt = $conn->prepare(financeTransferSelectSql() . " WHERE f.id = ? AND $transferScope LIMIT 1");
 $stmt->bind_param('i', $transferId);
 $stmt->execute();
@@ -56,9 +56,10 @@ if (tableExists('finance_transfer_history')) {
 
 $currentUserId = (int)($_SESSION['user_id'] ?? 0);
 $mayApprove = $transfer['status'] === 'pending'
-    && hasPermission('finance.transfers.approve')
+    && $canAcceptTransfers
     && ((int)$transfer['assigned_approver_id'] === $currentUserId || isAdminUser())
     && ((int)$transfer['created_by'] !== $currentUserId || isAdminUser());
+$mayReject = $mayApprove && hasPermission('finance.transfers.approve');
 $fromAccountUrl = financeTransferAccountUrl($transfer['from_type'], $transfer['from_id']);
 $toAccountUrl = financeTransferAccountUrl($transfer['to_type'], $transfer['to_id']);
 $statusColors = ['pending' => 'warning text-dark', 'approved' => 'success', 'rejected' => 'danger', 'reversed' => 'secondary'];
@@ -186,12 +187,14 @@ require_once '../../includes/header.php';
                         <input type="hidden" name="id" value="<?= (int)$transferId; ?>">
                         <button class="btn btn-success w-100 mb-3"><i class="fas fa-check me-1"></i>Approve and Move Money</button>
                     </form>
-                    <form action="reject_transfer.php" method="post">
-                        <input type="hidden" name="id" value="<?= (int)$transferId; ?>">
-                        <label class="form-label" for="rejection_reason">Rejection Reason</label>
-                        <textarea class="form-control mb-2" id="rejection_reason" name="rejection_reason" rows="3" required></textarea>
-                        <button class="btn btn-outline-danger w-100"><i class="fas fa-times me-1"></i>Reject Transfer</button>
-                    </form>
+                    <?php if ($mayReject): ?>
+                        <form action="reject_transfer.php" method="post">
+                            <input type="hidden" name="id" value="<?= (int)$transferId; ?>">
+                            <label class="form-label" for="rejection_reason">Rejection Reason</label>
+                            <textarea class="form-control mb-2" id="rejection_reason" name="rejection_reason" rows="3" required></textarea>
+                            <button class="btn btn-outline-danger w-100"><i class="fas fa-times me-1"></i>Reject Transfer</button>
+                        </form>
+                    <?php endif; ?>
                 </div>
             </div>
         <?php elseif ($transfer['status'] === 'pending'): ?>

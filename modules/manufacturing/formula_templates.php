@@ -106,7 +106,7 @@ require_once '../../includes/header.php';
                                         <?= $template['is_active'] ? 'Active' : 'Inactive'; ?>
                                     </span>
                                 </td>
-                                <td><?= htmlspecialchars(date('Y-m-d', strtotime($template['updated_at']))); ?></td>
+                                <td data-order="<?= dateSortValue($template['updated_at']) ?>"><?= htmlspecialchars(date('Y-m-d', strtotime($template['updated_at']))); ?></td>
                                 <td>
                                     <div class="d-flex gap-2">
                                         <?php if ($template['is_active']): ?>

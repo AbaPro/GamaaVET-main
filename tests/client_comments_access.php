@@ -54,6 +54,7 @@ try {
     for ($i=0;$i<2;$i++) {
         $pdo->prepare('INSERT INTO locations (name) VALUES (?)')->execute([$tag.' location '.$i]); $f['locations'][] = (int)$pdo->lastInsertId();
         $pdo->prepare('INSERT INTO inventories (name,location_id) VALUES (?,?)')->execute([$tag.' inventory '.$i,$f['locations'][$i]]); $f['inventories'][] = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO user_location_assignments (user_id, location_id) VALUES (?, ?)')->execute([$f['user'], $f['locations'][$i]]);
     }
     foreach ($f['products'] as $id) $pdo->prepare('INSERT INTO inventory_products (inventory_id,product_id,quantity) VALUES (?,?,20)')->execute([$f['inventories'][0],$id]);
     $f['sample'] = 'assets/uploads/manufacturing/formula_samples/'.$tag.'.png';
@@ -261,6 +262,22 @@ try {
             && $pdo->query('SELECT status FROM manufacturing_orders WHERE id = '.$f['order'])->fetchColumn()==='cancelled',
             'HTTP cancellation restores original warehouses even when a different location is submitted');
         accessCheck($packingBalance()===30.0, 'HTTP cancellation restores only packaging still consumed after its earlier return');
+        $grant(array_merge($basePermissions, ['manufacturing.view_step_preparation', 'manufacturing.orders.technical_details.view']));
+        $prepPhoto = 'assets/uploads/manufacturing/' . manufacturing_slugify($tag) . '/preparation_images/location-test.png';
+        $prepDir = dirname(ROOT_PATH . '/' . $prepPhoto);
+        if (!is_dir($prepDir)) mkdir($prepDir, 0777, true);
+        copy(ROOT_PATH . '/' . $f['sample'], ROOT_PATH . '/' . $prepPhoto);
+        $pdo->prepare("INSERT INTO manufacturing_preparation_images (manufacturing_order_id, manufacturing_order_step_id, file_path)
+            SELECT manufacturing_order_id, id, ? FROM manufacturing_order_steps WHERE manufacturing_order_id = ? AND step_key = 'preparation'")
+            ->execute([$prepPhoto, $f['order']]);
+        $photoUrl = 'modules/manufacturing/order_image.php?id='.$f['order'].'&step=preparation&image='.hash('sha256', $prepPhoto);
+        accessCheck($request($photoUrl)[0] === 200 && $request($prepPhoto)[0] === 403, 'Manufacturing photos use the authorized order route');
+        $assignedOrderLocation = (int)$pdo->query('SELECT location_id FROM manufacturing_orders WHERE id = '.$f['order'])->fetchColumn();
+        $pdo->prepare('DELETE FROM user_location_assignments WHERE user_id = ? AND location_id = ?')->execute([$f['user'], $assignedOrderLocation]);
+        accessCheck($request($url)[0] === 302, 'Manufacturing details deny a former location assignment in the current session');
+        accessCheck($request('modules/manufacturing/view_report.php?id='.$f['order'].'&step=delivering&format=excel')[0] === 302,
+            'Manufacturing downloads also require an assigned order location');
+        accessCheck($request($photoUrl)[0] === 404, 'Manufacturing photos require an assigned order location');
     }
     if ($keep) { $retained = true; file_put_contents($fixtureFile,json_encode($f));echo "Browser fixture ready.\n"; }
 } finally {

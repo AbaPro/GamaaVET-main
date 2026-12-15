@@ -9,7 +9,9 @@ function checkStock(bool $condition, string $message): void {
     if (!$condition) throw new RuntimeException($message);
     echo "PASS $message\n";
 }
-$_SESSION = ['login_region' => 'factory'];
+$admin = $pdo->query("SELECT u.id, u.session_version FROM users u JOIN roles r ON r.id = u.role_id
+    WHERE r.slug = 'admin' AND u.is_active = 1 LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+$_SESSION = ['user_id' => (int)$admin['id'], 'session_version' => $admin['session_version'], 'role_slug' => 'admin', 'login_region' => 'factory'];
 $pdo->beginTransaction();
 try {
     $source = $pdo->query('SELECT customer_id, product_id, formula_id FROM manufacturing_orders WHERE product_id IS NOT NULL LIMIT 1')->fetch(PDO::FETCH_ASSOC);

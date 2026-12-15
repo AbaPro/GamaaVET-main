@@ -13,6 +13,17 @@ function e($value) {
     return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
 }
 
+// A numeric sort key for date cells, including dates shown without their time.
+function dateSortValue(?string $value): int|string {
+    $value = trim($value ?? '');
+    if ($value === '' || str_starts_with($value, '0000-00-00')) {
+        return '';
+    }
+    // Compare stored clock times consistently across daylight-saving transitions.
+    $date = date_create_immutable($value, new DateTimeZone('UTC'));
+    return $date === false ? '' : $date->getTimestamp();
+}
+
 // Renders a row of thumbnail links for a set of file attachment rows (each with a
 // file path + original name key). Used to display multi-file uploads consistently
 // across modules instead of each file re-implementing its own markup/prefix.
@@ -433,7 +444,7 @@ function activityEntityTypes() {
         'vendor' => ['Vendor', 'modules/vendors/view.php?id='],
         'product' => ['Product', 'modules/products/view.php?id='],
         'category' => ['Category', 'modules/categories/edit.php?id='],
-        'location' => ['Location', 'modules/locations/edit.php?id='],
+        'location' => ['Location', 'modules/locations/view.php?id='],
         'inventory' => ['Inventory', 'modules/inventories/view.php?id='],
         'inventory_transfer' => ['Inventory Transfer', 'modules/inventories/transfer_details.php?id='],
         'sales_order' => ['Sales Order', 'modules/sales/order_details.php?id='],
@@ -1267,7 +1278,7 @@ function getInventoryQuantitiesForProduct($product_id) {
                            FROM inventory_products ip 
                            JOIN inventories i ON ip.inventory_id = i.id 
                            LEFT JOIN locations l ON i.location_id = l.id
-                           WHERE ip.product_id = ? AND " . getInventoryChannelScopeSql('i'));
+                           WHERE ip.product_id = ? AND " . getInventoryScopeSql('i'));
     $stmt->bind_param("i", $product_id);
     $stmt->execute();
     $result = $stmt->get_result();
@@ -1464,6 +1475,25 @@ function getLocationChannelScopeSql($locationAlias = 'l') {
     return "LOWER(REPLACE(REPLACE(REPLACE(TRIM($locationAlias.name), ' ', ''), '-', ''), '_', '')) NOT IN ('curevet', 'curevetinventory')";
 }
 
+function getLocationAssignmentScopeSql($locationIdColumn) {
+    $userId = (int)($_SESSION['user_id'] ?? 0);
+    if (!$userId) return '1=0';
+    if (isAdminUser()) return '1=1';
+    return "EXISTS (SELECT 1 FROM user_location_assignments location_assignment
+        WHERE location_assignment.user_id = $userId AND location_assignment.location_id = $locationIdColumn)";
+}
+
+function getLocationScopeSql($locationAlias = 'l') {
+    return getLocationChannelScopeSql($locationAlias) . ' AND ' . getLocationAssignmentScopeSql("$locationAlias.id");
+}
+
+function getLocationReferenceScopeSql($locationIdColumn) {
+    $scope = getLocationChannelScopeSql('referenced_location');
+    return '(' . getLocationAssignmentScopeSql($locationIdColumn) . "
+        AND NOT EXISTS (SELECT 1 FROM locations referenced_location
+            WHERE referenced_location.id = $locationIdColumn AND NOT ($scope)))";
+}
+
 function isLocationNameAllowedInCurrentChannel($name) {
     return ($_SESSION['login_region'] ?? 'factory') === 'curva'
         || !in_array(preg_replace('/[\s_-]+/u', '', mb_strtolower(trim((string)$name))), ['curevet', 'curevetinventory'], true);
@@ -1472,7 +1502,7 @@ function isLocationNameAllowedInCurrentChannel($name) {
 function canAccessLocation($locationId, $activeOnly = false) {
     global $pdo;
     if ((int)$locationId <= 0) return false;
-    $stmt = $pdo->prepare('SELECT id FROM locations l WHERE l.id = ? AND ' . getLocationChannelScopeSql('l')
+    $stmt = $pdo->prepare('SELECT id FROM locations l WHERE l.id = ? AND ' . getLocationScopeSql('l')
         . ($activeOnly ? ' AND l.is_active = 1' : ''));
     $stmt->execute([(int)$locationId]);
     return (bool)$stmt->fetchColumn();
@@ -1500,6 +1530,23 @@ function getInventoryChannelScopeSql($inventoryAlias = 'i') {
     }
 
     return "$inventoryAlias.direct_sale = '$escapedRegion' AND NOT ($legacyCureVetInventory) AND $locationScope";
+}
+
+function getInventoryScopeSql($inventoryAlias = 'i') {
+    return getInventoryChannelScopeSql($inventoryAlias) . ' AND ' . getLocationAssignmentScopeSql("$inventoryAlias.location_id");
+}
+
+// Both ends must be in the selected channel. Location access to either end
+// allows viewing; source and destination actions can require their own end.
+function getInventoryTransferScopeSql($sourceAlias, $destinationAlias, $side = null) {
+    $source = getLocationAssignmentScopeSql("$sourceAlias.location_id");
+    $destination = getLocationAssignmentScopeSql("$destinationAlias.location_id");
+    $assignment = match ($side) {
+        'source' => $source,
+        'destination' => $destination,
+        default => "($source OR $destination)",
+    };
+    return getInventoryChannelScopeSql($sourceAlias) . ' AND ' . getInventoryChannelScopeSql($destinationAlias) . " AND $assignment";
 }
 
 /**
@@ -1705,7 +1752,7 @@ function getBrandLogoFile($slug = null) {
 }
 
 /**
- * Check whether an inventory belongs to the currently selected login channel.
+ * Check whether an inventory is visible to the current user.
  */
 function canAccessInventory($inventoryId) {
     global $conn;
@@ -1713,7 +1760,7 @@ function canAccessInventory($inventoryId) {
     $inventoryId = (int)$inventoryId;
     if ($inventoryId <= 0 || !isLoggedIn()) return false;
 
-    $scope = getInventoryChannelScopeSql('i');
+    $scope = getInventoryScopeSql('i');
     $stmt = $conn->prepare("SELECT i.id FROM inventories i WHERE i.id = ? AND $scope LIMIT 1");
     $stmt->bind_param('i', $inventoryId);
     $stmt->execute();
@@ -1729,6 +1776,12 @@ function canAccessInventory($inventoryId) {
  * Direct Sale may use only final products for its own customers.
  */
 function canAddProductToInventory($inventoryId, $productId) {
+    return canAccessInventory($inventoryId) && isProductAllowedInInventory($inventoryId, $productId);
+}
+
+// Product compatibility is also used for the opposite end of an authorized
+// transfer, where the user does not need independent access to stock.
+function isProductAllowedInInventory($inventoryId, $productId) {
     global $conn;
 
     $inventoryId = (int)$inventoryId;
@@ -1759,21 +1812,20 @@ function canAddProductToInventory($inventoryId, $productId) {
 }
 
 /**
- * A transfer is visible only when both inventories belong to the current channel.
+ * Check a transfer against the view or action scope.
  */
-function canAccessInventoryTransfer($transferId) {
+function canAccessInventoryTransfer($transferId, $side = null) {
     global $conn;
 
     $transferId = (int)$transferId;
     if ($transferId <= 0 || !isLoggedIn()) return false;
 
-    $sourceScope = getInventoryChannelScopeSql('source_inventory');
-    $destinationScope = getInventoryChannelScopeSql('destination_inventory');
+    $scope = getInventoryTransferScopeSql('source_inventory', 'destination_inventory', $side);
     $sql = "SELECT it.id
             FROM inventory_transfers it
             JOIN inventories source_inventory ON source_inventory.id = it.from_inventory_id
             JOIN inventories destination_inventory ON destination_inventory.id = it.to_inventory_id
-            WHERE it.id = ? AND $sourceScope AND $destinationScope
+            WHERE it.id = ? AND $scope
             LIMIT 1";
     $stmt = $conn->prepare($sql);
     $stmt->bind_param('i', $transferId);
@@ -1938,13 +1990,14 @@ function applyTransferStockMovement($transfer, $direction = 'out') {
 
     foreach ($items as $item) {
         $productId = (int)$item['product_id'];
-        if (!canAddProductToInventory($sourceId, $productId)
-            || !canAddProductToInventory($destinationId, $productId)) {
+        if (!isProductAllowedInInventory($sourceId, $productId)
+            || !isProductAllowedInInventory($destinationId, $productId)) {
             throw new Exception('Transfer contains a product outside the current channel.');
         }
     }
 
     // Collect every shortage first so the error names all short products at once.
+    $canSeeSourceStock = canAccessInventory($takeFrom);
     $shortages = [];
     foreach ($items as $item) {
         $quantity = (float)$item['quantity'];
@@ -1953,8 +2006,10 @@ function applyTransferStockMovement($transfer, $direction = 'out') {
         }
         $available = getInventoryProductQuantity($takeFrom, (int)$item['product_id']);
         if ($available < $quantity) {
-            $shortages[] = $item['product_name'] . ' (need ' . rtrim(rtrim(number_format($quantity, 2, '.', ''), '0'), '.')
-                . ', available ' . rtrim(rtrim(number_format($available, 2, '.', ''), '0'), '.') . ')';
+            $shortages[] = $item['product_name'] . ($canSeeSourceStock
+                ? ' (need ' . rtrim(rtrim(number_format($quantity, 2, '.', ''), '0'), '.')
+                    . ', available ' . rtrim(rtrim(number_format($available, 2, '.', ''), '0'), '.') . ')'
+                : '');
         }
     }
     if (!empty($shortages)) {
@@ -2279,13 +2334,25 @@ function canViewProductCost($productType) {
 function isNotificationVisibleInCurrentChannel(array $notification) {
     global $conn;
 
+    $entityType = (string)($notification['entity_type'] ?? '');
+    $entityId = (int)($notification['entity_id'] ?? 0);
+    if ($entityType === 'inventory_transfer') {
+        return canAccessInventoryTransfer($entityId);
+    }
+    if (($notification['type'] ?? '') === 'low_stock' && $entityType === 'product') {
+        if (!canAccessProduct($entityId)) return false;
+        $scope = getInventoryScopeSql('i');
+        $stmt = $conn->prepare("SELECT 1 FROM inventory_products ip JOIN inventories i ON i.id = ip.inventory_id
+            WHERE ip.product_id = ? AND $scope LIMIT 1");
+        $stmt->bind_param('i', $entityId);
+        $stmt->execute();
+        return (bool)$stmt->get_result()->fetch_row();
+    }
     if (($_SESSION['login_region'] ?? 'factory') === 'factory'
         && (!in_array($notification['entity_type'] ?? '', ['safe', 'bank_account', 'finance_transfer'], true) || !userHasRestrictedFinanceAccess())) {
         return true;
     }
 
-    $entityType = (string)($notification['entity_type'] ?? '');
-    $entityId = (int)($notification['entity_id'] ?? 0);
     if ($entityId <= 0) {
         return false;
     }
@@ -2298,9 +2365,6 @@ function isNotificationVisibleInCurrentChannel(array $notification) {
     }
     if ($entityType === 'product') {
         return canAccessProduct($entityId);
-    }
-    if ($entityType === 'inventory_transfer') {
-        return canAccessInventoryTransfer($entityId);
     }
     if ($entityType === 'expense') {
         $scope = getAccountScopeSql();
@@ -2343,36 +2407,17 @@ function getUnreadNotificationsCount() {
     $userId = $_SESSION['user_id'];
     $roleSlug = $_SESSION['role_slug'] ?? null;
     
-    if (($_SESSION['login_region'] ?? 'factory') !== 'factory' || userHasRestrictedFinanceAccess()) {
-        if ($roleSlug === 'admin') {
-            $stmt = $conn->prepare('SELECT type, module, entity_type, entity_id FROM notifications WHERE is_read = 0');
-        } else {
-            if ($roleId === null) return 0;
-            $stmt = $conn->prepare('SELECT type, module, entity_type, entity_id FROM notifications WHERE is_read = 0 AND (created_for_role_id = ? OR created_for_user_id = ?)');
-            $stmt->bind_param('ii', $roleId, $userId);
-        }
-        $stmt->execute();
-        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
-        return count(array_filter($rows, 'isNotificationVisibleInCurrentChannel'));
-    }
-
     if ($roleSlug === 'admin') {
-        $sql = "SELECT COUNT(*) AS c FROM notifications WHERE is_read = 0";
-        $res = $conn->query($sql)->fetch_assoc();
-        return (int)($res['c'] ?? 0);
+        $stmt = $conn->prepare('SELECT type, entity_type, entity_id FROM notifications WHERE is_read = 0');
+    } else {
+        if ($roleId === null) return 0;
+        $stmt = $conn->prepare('SELECT type, entity_type, entity_id FROM notifications WHERE is_read = 0 AND (created_for_role_id = ? OR created_for_user_id = ?)');
+        $stmt->bind_param('ii', $roleId, $userId);
     }
-
-    if ($roleId === null) return 0;
-
-    $sql = "SELECT COUNT(*) AS c FROM notifications 
-            WHERE is_read = 0 AND (created_for_role_id = ? OR created_for_user_id = ?)";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param('ii', $roleId, $userId);
     $stmt->execute();
-    $res = $stmt->get_result()->fetch_assoc();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-    return (int)($res['c'] ?? 0);
+    return count(array_filter($rows, 'isNotificationVisibleInCurrentChannel'));
 }
 
 function createNotification($type, $title, $message, $module = null, $entity_type = null, $entity_id = null, $severity = 'warning', $for_role_id = null, $for_user_id = null, $created_by = null) {

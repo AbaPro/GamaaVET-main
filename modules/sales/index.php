@@ -252,7 +252,7 @@ $stmt->close();
                             <tr>
 	                                <td><?= htmlspecialchars($order['internal_id']) ?></td>
 	                                <td><?= htmlspecialchars($order['customer_name']) ?></td>
-	                                <td><?= date('M d, Y', strtotime($order['order_date'])) ?></td>
+	                                <td data-order="<?= dateSortValue($order['order_date']) ?>"><?= date('M d, Y', strtotime($order['order_date'])) ?></td>
                                     <?php if ($canViewPrices): ?>
 	                                <td><?= number_format($order['total_amount'], 2) ?></td>
 	                                <td><?= number_format($order['total_amount'] - $order['paid_amount'], 2) ?></td>

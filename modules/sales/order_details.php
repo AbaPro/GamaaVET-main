@@ -41,11 +41,16 @@ if (!$order) {
 }
 
 $isDelivered = $order['status'] === 'delivered';
+$canViewOrderPrices = hasPermission('sales.orders.price.view');
+$canViewPricingSummary = $canViewOrderPrices && hasPermission('sales.orders.pricing_summary.view');
+$canPrintInvoice = hasPermission('sales.orders.print_invoice');
+$canPrintStatement = hasPermission('sales.orders.print_statement');
+$pricingCostColumns = $canViewPricingSummary ? ', p.unit AS product_unit, p.cost_price AS manual_cost_price' : '';
 
 // Fetch order items
 $stmt = $pdo->prepare("
-    SELECT oi.*, p.name AS product_name, p.sku, p.barcode, p.type,
-           (SELECT COALESCE(SUM(ip.quantity), 0) FROM inventory_products ip JOIN inventories si ON si.id = ip.inventory_id WHERE ip.product_id = p.id AND (si.system_key IS NULL OR si.system_key <> 'manufacturing_waste') AND " . getInventoryChannelScopeSql('si') . ") as current_stock
+    SELECT oi.*, p.name AS product_name, p.sku, p.barcode, p.type$pricingCostColumns,
+           (SELECT COALESCE(SUM(ip.quantity), 0) FROM inventory_products ip JOIN inventories si ON si.id = ip.inventory_id WHERE ip.product_id = p.id AND (si.system_key IS NULL OR si.system_key <> 'manufacturing_waste') AND " . getInventoryScopeSql('si') . ") as current_stock
     FROM order_items oi
     JOIN products p ON oi.product_id = p.id
     WHERE oi.order_id = ?
@@ -61,17 +66,20 @@ $manufacturedProductIds = [];
 $primaryUsedByProduct = [];
 if (($_SESSION['login_region'] ?? 'factory') === 'factory') {
     // Manufacturing data belongs exclusively to the Factory channel.
-    $mfgStmt = $pdo->prepare("SELECT mo.product_id, COALESCE(SUM(po.primary_used_quantity), 0) AS primary_used
+    $locationScope = getLocationReferenceScopeSql('mo.location_id');
+    $mfgStmt = $pdo->prepare("SELECT mo.product_id,
+        SUM(CASE WHEN $locationScope THEN COALESCE(po.primary_used_quantity, 0) END) AS primary_used
         FROM manufacturing_orders mo LEFT JOIN manufacturing_packaging_output po ON po.manufacturing_order_id = mo.id
         WHERE mo.sales_order_id = ? GROUP BY mo.product_id");
     $mfgStmt->execute([$order_id]);
     foreach ($mfgStmt->fetchAll(PDO::FETCH_ASSOC) as $manufactured) {
         $manufacturedProductIds[(int)$manufactured['product_id']] = true;
-        $primaryUsedByProduct[(int)$manufactured['product_id']] = (int)$manufactured['primary_used'];
+        if ($manufactured['primary_used'] !== null) {
+            $primaryUsedByProduct[(int)$manufactured['product_id']] = (int)$manufactured['primary_used'];
+        }
     }
 }
 
-$canViewOrderPrices = hasPermission('sales.orders.price.view');
 $canViewFinalPrices = $canViewOrderPrices;
 $canDeletePayments = hasPermission('finance.payments.delete') && hasPermission('finance.deletions.request');
 $canProcessPayments = hasPermission('finance.customer_payment.process');
@@ -273,6 +281,53 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_shipping'])) {
     header("Location: order_details.php?id=" . $order_id);
     exit();
 }
+
+if ($canViewPricingSummary) {
+    $pricingCurrency = $order['currency'] ?? 'EGP';
+    $pricingExchangeRate = $pricingCurrency === 'EGP' ? 1.0 : (float)($order['exchange_rate'] ?? 0);
+    $pricingIncludesDiscount = hasPermission('sales.orders.discount.view');
+    $pricingDiscount = $pricingIncludesDiscount ? $discountAmount : 0.0;
+    $productCosts = $pricingExchangeRate > 0
+        ? getCalculatedProductCostDetails(array_column($items, 'product_id'))
+        : [];
+    $pricingRows = [];
+    $pricingTotalRevenue = 0.0;
+    $pricingTotalCost = 0.0;
+    $pricingCostsComplete = true;
+    $pricedSubtotal = 0.0;
+    $allocatedDiscount = 0.0;
+
+    foreach ($items as $item) {
+        $quantity = (int)$item['quantity'];
+        $lineSales = (float)$item['total_price'];
+        $pricedSubtotal += $lineSales;
+        $cumulativeDiscount = $itemsSubtotal > 0 ? round($pricingDiscount * $pricedSubtotal / $itemsSubtotal, 2) : 0.0;
+        $lineRevenue = $lineSales - ($cumulativeDiscount - $allocatedDiscount);
+        $allocatedDiscount = $cumulativeDiscount;
+        $pricingTotalRevenue += $lineRevenue;
+
+        $costDetail = $productCosts[$item['product_id']] ?? [];
+        $unitCost = $costDetail['value'] ?? null;
+        if ($unitCost !== null && $costDetail['source'] === 'formula') {
+            $units = convertProductUnitQuantity(1, $item['product_unit'], $costDetail['basis_unit']);
+            $unitCost = $units === null ? $item['manual_cost_price'] : $unitCost * $units;
+        }
+
+        $unitCost = $unitCost === null ? null : $unitCost / $pricingExchangeRate;
+        $lineCost = $unitCost === null ? null : round($unitCost * $quantity, 2);
+        $pricingCostsComplete = $pricingCostsComplete && $lineCost !== null;
+        $pricingTotalCost += $lineCost ?? 0.0;
+        $pricingRows[] = [
+            'name' => $item['product_name'],
+            'quantity' => $quantity,
+            'revenue' => $lineRevenue,
+            'unit_cost' => $unitCost,
+            'cost' => $lineCost,
+            'profit' => $lineCost === null ? null : $lineRevenue - $lineCost,
+        ];
+    }
+}
+
 require_once '../../includes/header.php';
 ?>
 
@@ -289,8 +344,16 @@ require_once '../../includes/header.php';
                 <?php if (hasPermission('sales.orders.edit') && !in_array($order['status'], ['delivered', 'returned', 'returned-refunded', 'partially-returned', 'partially-returned-refunded'], true)): ?>
                     <a href="create_order.php?id=<?= (int)$order_id ?>" class="btn btn-sm btn-warning ms-2"><i class="fas fa-edit"></i> Edit Order</a>
                 <?php endif; ?>
-                <a href="generate_invoice.php?id=<?= $order_id ?>" class="btn btn-sm btn-primary ms-2" target="_blank">Print Invoice</a>
-                <a href="generate_invoice.php?id=<?= $order_id ?>&view=statement" class="btn btn-sm btn-outline-primary ms-2" target="_blank">بيان</a>
+                <?php if ($canPrintInvoice): ?>
+                    <a href="generate_invoice.php?id=<?= $order_id ?>" class="btn btn-sm btn-primary ms-2" target="_blank">Print Invoice</a>
+                <?php endif; ?>
+                <?php if ($canPrintStatement): ?>
+                    <a href="generate_invoice.php?id=<?= $order_id ?>&view=statement" class="btn btn-sm btn-outline-primary ms-2" target="_blank">بيان</a>
+                <?php endif; ?>
+                <?php if ($canViewPricingSummary): ?>
+                    <button type="button" class="btn btn-sm btn-outline-success ms-2"
+                            data-bs-toggle="modal" data-bs-target="#orderPricingSummary">Pricing Summary</button>
+                <?php endif; ?>
                 <?php if (hasPermission('finance.pricing.view') || hasPermission('finance.pricing.manage')): ?>
                     <a href="../finance/pricing.php?order_id=<?= $order_id ?>" class="btn btn-sm btn-outline-success ms-2"><i class="fas fa-calculator"></i> Pricing</a>
                 <?php endif; ?>
@@ -448,7 +511,9 @@ require_once '../../includes/header.php';
                                         <?php if (($_SESSION['login_region'] ?? 'factory') === 'factory' && $item['type'] === 'final' && hasPermission('manufacturing.orders.create')) : ?>
                                             <?php if (isset($manufacturedProductIds[$item['product_id']])): ?>
                                                 <span class="badge bg-success"><i class="fas fa-check me-1"></i> Manufactured</span>
-                                                <div class="small mt-1">منتج اولي مستخدم: <?= (int)($primaryUsedByProduct[$item['product_id']] ?? 0); ?></div>
+                                                <?php if (isset($primaryUsedByProduct[$item['product_id']])): ?>
+                                                    <div class="small mt-1">منتج اولي مستخدم: <?= $primaryUsedByProduct[$item['product_id']]; ?></div>
+                                                <?php endif; ?>
                                             <?php elseif ($isDelivered): ?>
                                                 <button type="button"
                                                         class="btn btn-sm btn-outline-secondary"
@@ -549,7 +614,7 @@ require_once '../../includes/header.php';
                                         <td><?= (int)$return['returned_quantity'] ?></td>
                                         <td><?= htmlspecialchars($return['reason'] ?? '') ?></td>
                                         <td><?= htmlspecialchars($return['created_by_name']) ?></td>
-                                        <td><?= date('M d, Y H:i', strtotime($return['created_at'])) ?></td>
+                                        <td data-order="<?= dateSortValue($return['created_at']) ?>"><?= date('M d, Y H:i', strtotime($return['created_at'])) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
@@ -623,7 +688,7 @@ require_once '../../includes/header.php';
                             <tbody>
                                 <?php foreach ($payments as $payment) : ?>
                                     <tr>
-                                        <td><?= date('M d, Y', strtotime($payment['transaction_date'])) ?></td>
+                                        <td data-order="<?= dateSortValue($payment['transaction_date']) ?>"><?= date('M d, Y', strtotime($payment['transaction_date'])) ?></td>
                                         <td><?= number_format($payment['amount'], 2) ?></td>
                                         <td><?= ucfirst($payment['payment_method']) ?></td>
                                         <td>
@@ -691,6 +756,69 @@ require_once '../../includes/header.php';
         </div>
     </div>
 </div>
+
+<?php if ($canViewPricingSummary): ?>
+    <div class="modal fade" id="orderPricingSummary" tabindex="-1" aria-labelledby="orderPricingSummaryTitle" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="orderPricingSummaryTitle">Pricing Summary</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <?php if (!$pricingRows): ?>
+                        <p class="mb-0">This order has no products.</p>
+                    <?php else: ?>
+                        <p class="text-muted small">
+                            Estimated product profit in <?= e($pricingCurrency) ?> uses current catalog costs and ordered quantities.
+                            It <?= $pricingIncludesDiscount ? 'includes order discounts and excludes shipping and returns' : 'excludes order discounts, shipping, and returns' ?>.
+                        </p>
+                        <?php if ($pricingExchangeRate <= 0): ?>
+                            <p class="text-muted small">A recorded exchange rate is needed to convert costs to <?= e($pricingCurrency) ?>.</p>
+                        <?php elseif (!$pricingCostsComplete): ?>
+                            <p class="text-muted small">Total cost and profit are available when every product has a unit cost.</p>
+                        <?php endif; ?>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Product</th>
+                                        <th scope="col" class="text-end">Qty</th>
+                                        <th scope="col" class="text-end">Revenue</th>
+                                        <th scope="col" class="text-end">Unit Cost</th>
+                                        <th scope="col" class="text-end">Total Cost</th>
+                                        <th scope="col" class="text-end">Profit</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($pricingRows as $row): ?>
+                                        <tr>
+                                            <th scope="row"><?= e($row['name']) ?></th>
+                                            <td class="text-end"><?= number_format($row['quantity']) ?></td>
+                                            <td class="text-end"><?= number_format($row['revenue'], 2) ?></td>
+                                            <td class="text-end"><?= $row['unit_cost'] === null ? 'Unavailable' : number_format($row['unit_cost'], 4) ?></td>
+                                            <td class="text-end"><?= $row['cost'] === null ? 'Unavailable' : number_format($row['cost'], 2) ?></td>
+                                            <td class="text-end"><?= $row['profit'] === null ? 'Unavailable' : number_format($row['profit'], 2) ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                                <tfoot class="fw-bold">
+                                    <tr>
+                                        <th scope="row" colspan="2">Total</th>
+                                        <td class="text-end"><?= number_format($pricingTotalRevenue, 2) ?></td>
+                                        <td></td>
+                                        <td class="text-end"><?= $pricingCostsComplete ? number_format($pricingTotalCost, 2) : 'Unavailable' ?></td>
+                                        <td class="text-end"><?= $pricingCostsComplete ? number_format($pricingTotalRevenue - $pricingTotalCost, 2) : 'Unavailable' ?></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
 
 <script>
     document.addEventListener('DOMContentLoaded', function() {

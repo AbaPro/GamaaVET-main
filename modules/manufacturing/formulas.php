@@ -255,7 +255,7 @@ $canViewComponentName = hasPermission('manufacturing.component.name.view');
                                         <span class="badge bg-danger">Inactive</span>
                                     <?php endif; ?>
                                 </td>
-                                <td><?= date('Y-m-d', strtotime($formula['created_at'])); ?></td>
+                                <td data-order="<?= dateSortValue($formula['created_at']) ?>"><?= date('Y-m-d', strtotime($formula['created_at'])); ?></td>
                                 <td>
                                     <div class="btn-group">
                                         <a href="formula_edit.php?id=<?= $formula['id']; ?>" class="btn btn-sm btn-outline-warning">

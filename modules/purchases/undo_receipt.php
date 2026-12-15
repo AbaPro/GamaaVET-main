@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['po_id'])) {
         $pdo->beginTransaction();
 
         // 1. Fetch PO details
-        $stmt = $pdo->prepare("SELECT * FROM purchase_orders WHERE id = ?");
+        $stmt = $pdo->prepare("SELECT * FROM purchase_orders WHERE id = ? FOR UPDATE");
         $stmt->execute([$po_id]);
         $po = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -35,44 +35,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['po_id'])) {
             throw new Exception("Cannot undo receipt for a PO in status: " . $po['status']);
         }
 
-        // 2. Identify Inventory ID
-        $inventory_id = 1; // Default
-        if (!empty($po['warehouse_location'])) {
-            $stmt = $pdo->prepare("SELECT id FROM inventories WHERE name = ? LIMIT 1");
-            $stmt->execute([$po['warehouse_location']]);
-            $found_id = $stmt->fetchColumn();
-            if ($found_id) {
-                $inventory_id = $found_id;
-            }
-        }
-
-        // 3. Fetch PO items with received quantity
-        $stmt = $pdo->prepare("SELECT * FROM purchase_order_items WHERE purchase_order_id = ? AND received_quantity > 0");
+        $stmt = $pdo->prepare("SELECT * FROM purchase_order_items WHERE purchase_order_id = ? AND received_quantity > 0 FOR UPDATE");
         $stmt->execute([$po_id]);
         $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        $stockLogs = [];
+        $movements = tableExists('inventory_stock_logs')
+            ? $pdo->prepare("SELECT inventory_id, SUM(change_quantity) AS received
+                FROM inventory_stock_logs WHERE source_id = ? AND product_id = ?
+                AND source_type IN ('purchase_receipt', 'purchase_receipt_undo')
+                GROUP BY inventory_id HAVING SUM(change_quantity) <> 0 ORDER BY inventory_id")
+            : null;
+        $legacyWarehouse = $pdo->prepare('SELECT id FROM inventories WHERE name = ? LIMIT 1');
+        $readStock = $pdo->prepare("SELECT quantity FROM inventory_products WHERE inventory_id = ? AND product_id = ? FOR UPDATE");
+        $deductStock = $pdo->prepare("UPDATE inventory_products SET quantity = quantity - ? WHERE inventory_id = ? AND product_id = ?");
+        $recordMovement = $movements
+            ? $pdo->prepare("INSERT INTO inventory_stock_logs
+                (inventory_id, product_id, change_quantity, quantity_before, quantity_after, source_type, source_id, unit_price, notes, created_by)
+                VALUES (?, ?, ?, ?, ?, 'purchase_receipt_undo', ?, ?, ?, ?)")
+            : null;
         $reversed_value = 0.0;
 
         foreach ($items as $item) {
             $received_qty = (float)$item['received_quantity'];
             $product_id = (int)$item['product_id'];
             $reversed_value += $received_qty * (float)$item['unit_price'];
-            $beforeStmt = $pdo->prepare("SELECT quantity FROM inventory_products WHERE inventory_id = ? AND product_id = ? LIMIT 1");
-            $beforeStmt->execute([$inventory_id, $product_id]);
-            $quantityBefore = (float)($beforeStmt->fetchColumn() ?: 0);
-
-            // Subtract from inventory
-            $stmt = $pdo->prepare("UPDATE inventory_products SET quantity = quantity - ? WHERE inventory_id = ? AND product_id = ?");
-            $stmt->execute([$received_qty, $inventory_id, $product_id]);
-            $stockLogs[] = [
-                'inventory_id' => $inventory_id,
-                'product_id' => $product_id,
-                'change_quantity' => -$received_qty,
-                'quantity_before' => $quantityBefore,
-                'quantity_after' => $quantityBefore - $received_qty,
-                'source_id' => (int)$item['id'],
-                'unit_price' => (float)$item['unit_price'],
-            ];
+            $allocations = [];
+            if ($movements) {
+                $movements->execute([$item['id'], $product_id]);
+                $allocations = $movements->fetchAll(PDO::FETCH_ASSOC);
+            }
+            if (!$allocations && isAdminUser()) {
+                // Retain the legacy fallback for receipts created before stock logging.
+                $legacyWarehouse->execute([$po['warehouse_location']]);
+                $allocations[] = ['inventory_id' => $legacyWarehouse->fetchColumn() ?: 1, 'received' => $received_qty];
+            }
+            if (!$allocations || abs(array_sum(array_column($allocations, 'received')) - $received_qty) >= 0.005) {
+                throw new DomainException('This receipt requires inventory reconciliation before it can be undone.');
+            }
+            foreach ($allocations as $allocation) {
+                $inventoryId = (int)$allocation['inventory_id'];
+                $quantity = (float)$allocation['received'];
+                if (!canAccessInventory($inventoryId)) {
+                    throw new DomainException('A receipt inventory is outside your assigned locations.');
+                }
+                $readStock->execute([$inventoryId, $product_id]);
+                $quantityBefore = $readStock->fetchColumn();
+                if ($quantity <= 0 || $quantityBefore === false || (float)$quantityBefore < $quantity) {
+                    throw new DomainException('The original receipt stock is unavailable. Reconcile the inventory before undoing the receipt.');
+                }
+                $deductStock->execute([$quantity, $inventoryId, $product_id]);
+                $recordMovement?->execute([
+                    $inventoryId, $product_id, -$quantity, $quantityBefore, (float)$quantityBefore - $quantity,
+                    $item['id'], $item['unit_price'], 'Undo receipt for Purchase Order #' . $po_id, $_SESSION['user_id'],
+                ]);
+            }
 
             // Reset item received quantity and total_price
             $stmt = $pdo->prepare("UPDATE purchase_order_items SET received_quantity = 0, total_price = 0 WHERE id = ?");
@@ -104,21 +119,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['po_id'])) {
         }
 
         $pdo->commit();
-        foreach ($stockLogs as $stockLog) {
-            logInventoryStockChange(
-                $stockLog['inventory_id'],
-                $stockLog['product_id'],
-                $stockLog['change_quantity'],
-                $stockLog['quantity_before'],
-                $stockLog['quantity_after'],
-                'purchase_receipt_undo',
-                $stockLog['source_id'],
-                $stockLog['unit_price'],
-                null,
-                'Undo receipt for Purchase Order #' . $po_id
-            );
-        }
-        
         logActivity("Undid receipt for Purchase Order #$po_id. Inventory stock reversed and PO status reset to 'ordered'.");
         setAlert('success', "Receipt reversed successfully. Inventory stock has been updated, and the PO is now back to 'Ordered' status.");
 

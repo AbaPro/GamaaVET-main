@@ -21,8 +21,7 @@ if (!canAccessInventoryTransfer($transfer_id)) {
     redirect('transfers_list.php');
 }
 
-$sourceScope = getInventoryChannelScopeSql('i1');
-$destinationScope = getInventoryChannelScopeSql('i2');
+$transferScope = getInventoryTransferScopeSql('i1', 'i2');
 
 $transfer_sql = "SELECT it.*,
                         i1.name AS from_inventory,
@@ -41,7 +40,7 @@ $transfer_sql = "SELECT it.*,
                      FROM transfer_items
                      GROUP BY transfer_id
                  ) items ON items.transfer_id = it.id
-                 WHERE it.id = ? AND $sourceScope AND $destinationScope";
+                 WHERE it.id = ? AND $transferScope";
 $transfer_stmt = $conn->prepare($transfer_sql);
 $transfer_stmt->bind_param('i', $transfer_id);
 $transfer_stmt->execute();

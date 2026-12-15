@@ -583,7 +583,7 @@ require_once '../../includes/header.php';
                     <?php if (!empty($wallet_transactions)): ?>
                         <?php foreach ($wallet_transactions as $transaction): ?>
                             <tr>
-                                <td><?php echo date('M d, Y', strtotime($transaction['transaction_date'])); ?></td>
+                                <td data-order="<?= dateSortValue($transaction['transaction_date']) ?>"><?php echo date('M d, Y', strtotime($transaction['transaction_date'])); ?></td>
                                 <td>
                                     <span class="badge bg-<?php echo $transaction['type'] === 'deposit' || $transaction['type'] === 'refund' ? 'success' : 'danger'; ?>">
                                         <?php echo ucfirst($transaction['type']); ?>
@@ -638,7 +638,7 @@ require_once '../../includes/header.php';
                     <?php if (!empty($orderPayments)): ?>
                         <?php foreach ($orderPayments as $payment): ?>
                             <tr>
-                                <td><?php echo date('M d, Y', strtotime($payment['transaction_date'])); ?></td>
+                                <td data-order="<?= dateSortValue($payment['transaction_date']) ?>"><?php echo date('M d, Y', strtotime($payment['transaction_date'])); ?></td>
                                 <td>
                                     <a href="../sales/order_details.php?id=<?php echo (int)$payment['order_id']; ?>">
                                         <?php echo e($payment['order_number']); ?>
@@ -674,7 +674,7 @@ require_once '../../includes/header.php';
             <table class="table table-hover mb-0">
                 <thead>
                     <tr>
-                        <th>Date</th>
+                        <th data-date-sort>Date</th>
                         <th>Previous Balance</th>
                         <th>New Balance</th>
                         <th>Change</th>
@@ -687,7 +687,7 @@ require_once '../../includes/header.php';
                         <?php foreach ($walletBalanceAdjustments as $adjustment): ?>
                             <?php $balanceChange = (float)$adjustment['new_balance'] - (float)$adjustment['previous_balance']; ?>
                             <tr>
-                                <td><?php echo date('M d, Y', strtotime($adjustment['transaction_date'])); ?></td>
+                                <td data-order="<?= dateSortValue($adjustment['transaction_date']) ?>"><?php echo date('M d, Y', strtotime($adjustment['transaction_date'])); ?></td>
                                 <td><?php echo number_format($adjustment['previous_balance'], 2); ?></td>
                                 <td><?php echo number_format($adjustment['new_balance'], 2); ?></td>
                                 <td class="<?php echo $balanceChange >= 0 ? 'text-success' : 'text-danger'; ?>">

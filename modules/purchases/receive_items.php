@@ -39,7 +39,7 @@ $stmt->execute([$po_id]);
 $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Fetch only inventories available in the currently selected login channel.
-$inventoryScope = getInventoryChannelScopeSql('i');
+$inventoryScope = getInventoryScopeSql('i');
 $inventories = $pdo->query("
     SELECT i.id, i.name
     FROM inventories i

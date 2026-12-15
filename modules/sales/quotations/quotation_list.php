@@ -143,8 +143,8 @@ $customers = $customerStmt->fetchAll(PDO::FETCH_ASSOC);
                             <tr>
                                 <td><?= $quotation['id'] ?></td>
                                 <td><?= htmlspecialchars($quotation['customer_name']) ?></td>
-                                <td><?= date('M d, Y', strtotime($quotation['quotation_date'])) ?></td>
-                                <td><?= date('M d, Y', strtotime($quotation['expiry_date'])) ?></td>
+                                <td data-order="<?= dateSortValue($quotation['quotation_date']) ?>"><?= date('M d, Y', strtotime($quotation['quotation_date'])) ?></td>
+                                <td data-order="<?= dateSortValue($quotation['expiry_date']) ?>"><?= date('M d, Y', strtotime($quotation['expiry_date'])) ?></td>
                                 <td><?= number_format($quotation['total_amount'], 2) ?></td>
                                 <td>
                                     <span class="badge <?= $status_class[$quotation['status']] ?>">

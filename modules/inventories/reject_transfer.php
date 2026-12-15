@@ -20,8 +20,8 @@ if ($transfer_id <= 0) {
     redirect('transfers_list.php');
 }
 
-if (!canAccessInventoryTransfer($transfer_id)) {
-    setAlert('danger', 'Transfer not found in the currently selected region.');
+if (!canAccessInventoryTransfer($transfer_id, 'destination')) {
+    setAlert('danger', 'Transfer unavailable for receiving.');
     redirect('transfers_list.php');
 }
 
@@ -46,7 +46,7 @@ try {
     $transfer = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
-    if (!$transfer) {
+    if (!$transfer || !canAccessInventoryTransfer($transfer_id, 'destination')) {
         throw new Exception('Transfer not found.');
     }
 

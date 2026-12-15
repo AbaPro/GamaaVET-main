@@ -1,6 +1,7 @@
 <?php
 require_once '../../includes/auth.php';
 require_once '../../includes/functions.php';
+require_once __DIR__ . '/transfer_receivers.php';
 
 // Editing rules follow where the stock is:
 //   pending   -> nothing has moved yet, so items/quantities/receiver/notes are all editable
@@ -18,8 +19,8 @@ if ($transfer_id <= 0) {
     redirect('transfers_list.php');
 }
 
-if (!canAccessInventoryTransfer($transfer_id)) {
-    setAlert('danger', 'Transfer not found in the currently selected region.');
+if (!canAccessInventoryTransfer($transfer_id, 'source')) {
+    setAlert('danger', 'Transfer unavailable for editing.');
     redirect('transfers_list.php');
 }
 
@@ -57,6 +58,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $conn->begin_transaction();
 
     try {
+        $lock = $conn->prepare('SELECT * FROM inventory_transfers WHERE id = ? FOR UPDATE');
+        $lock->bind_param('i', $transfer_id);
+        $lock->execute();
+        $fresh = $lock->get_result()->fetch_assoc();
+        if (!$fresh || $fresh['status'] === 'rejected' || $fresh['status'] !== $transfer['status']
+            || !canAccessInventoryTransfer($transfer_id, 'source')) {
+            throw new RuntimeException('Transfer access or status changed. Reload the transfer and try again.');
+        }
+        $transfer = $fresh;
+
         $newImageError = null;
         $uploadedImages = uploadImageAttachments(
             'transfer_image',
@@ -84,8 +95,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($isFullyEditable) {
             // --- Receiver ---
             if ($receiver_id > 0 && $receiver_id !== (int)$transfer['received_by']) {
-                if (!userHasPermissionKey($receiver_id, 'inventories.transfer.receive')) {
-                    throw new Exception('The selected receiver is not allowed to receive inventory transfers.');
+                if (!isset(inventoryTransferReceivers((int)$transfer['to_inventory_id'])[$receiver_id])) {
+                    throw new Exception('The selected receiver needs access to the destination and permission to receive transfers.');
                 }
 
                 $oldReceiverName = null;
@@ -143,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $quantity = (float)sanitize($_POST['quantity'][$key] ?? 0);
                     if ($productId > 0 && $quantity > 0) {
                         if (!canAddProductToInventory((int)$transfer['from_inventory_id'], $productId)
-                            || !canAddProductToInventory((int)$transfer['to_inventory_id'], $productId)) {
+                            || !isProductAllowedInInventory((int)$transfer['to_inventory_id'], $productId)) {
                             throw new Exception('A selected product is outside the current channel.');
                         }
                         $insStmt->bind_param('iid', $transfer_id, $productId, $quantity);
@@ -251,7 +262,7 @@ $items_stmt->execute();
 $currentItems = $items_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $items_stmt->close();
 
-$receiverCandidates = getUsersWithPermission('inventories.transfer.receive');
+$receiverCandidates = inventoryTransferReceivers((int)$transfer['to_inventory_id']);
 
 $invStmt = $conn->prepare("
     SELECT i1.name AS from_inventory, i2.name AS to_inventory

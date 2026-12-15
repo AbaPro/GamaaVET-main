@@ -109,6 +109,7 @@ $customers = $customerStmt->fetchAll(PDO::FETCH_ASSOC);
 $canViewPrices = hasPermission('sales.orders.price.view');
 $canDeleteOrders = hasPermission('sales.orders.delete') && hasPermission('finance.deletions.request');
 $canEditOrders = hasPermission('sales.orders.edit');
+$canPrintInvoice = hasPermission('sales.orders.print_invoice');
 ?>
 
 <div class="container mt-4">
@@ -190,7 +191,7 @@ $canEditOrders = hasPermission('sales.orders.edit');
                         <?php if ($canDeleteOrders): ?>
                         <div id="bulkActions" class="d-none">
                             <button type="button" class="btn btn-danger" id="btnBulkDelete">
-                                <i class="fas fa-trash me-1"></i> Request Deletion (<span id="selectedCount">0</span>)
+                                <i class="fas fa-trash me-1"></i> Request Deletion (<span data-table-selection-count>0</span> on this page)
                             </button>
                         </div>
                         <?php endif; ?>
@@ -199,7 +200,8 @@ $canEditOrders = hasPermission('sales.orders.edit');
             </form>
             
             <div class="table-responsive">
-                <table class="table js-datatable table-striped table-hover"
+                <table id="ordersTable" class="table js-datatable table-striped table-hover"
+                       data-table-bulk-actions="bulkActions"
                        data-export-line-headers='<?= htmlspecialchars(json_encode($canViewPrices ? ['Product', 'SKU', 'Quantity', 'Unit Price', 'Line Total', 'Free Sample'] : ['Product', 'SKU', 'Quantity', 'Free Sample']), ENT_QUOTES, 'UTF-8') ?>'
                        data-export-once-columns='["Total","Paid","Balance"]'>
                     <thead>
@@ -262,7 +264,7 @@ $canEditOrders = hasPermission('sales.orders.edit');
                                     </button>
                                 </td>
                                 <td><?= htmlspecialchars($order['customer_name']) ?></td>
-                                <td><?= date('d/m/Y', strtotime($order['order_date'])) ?></td>
+                                <td data-order="<?= dateSortValue($order['order_date']) ?>"><?= date('d/m/Y', strtotime($order['order_date'])) ?></td>
                                 <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($order['currency'] ?? 'EGP') ?></span></td>
                                 <?php if ($canViewPrices): ?>
                                 <td><?= number_format($order['total_amount'], 2) ?></td>
@@ -285,7 +287,9 @@ $canEditOrders = hasPermission('sales.orders.edit');
                                         <?php if ($canEditOrders && !in_array($order['status'], ['delivered', 'returned', 'returned-refunded', 'partially-returned', 'partially-returned-refunded'], true)): ?>
                                             <a href="create_order.php?id=<?= $order['id'] ?>" class="btn btn-sm btn-warning">Edit</a>
                                         <?php endif; ?>
-                                        <a href="generate_invoice.php?id=<?= $order['id'] ?>" class="btn btn-sm btn-secondary" target="_blank">Invoice</a>
+                                        <?php if ($canPrintInvoice): ?>
+                                            <a href="generate_invoice.php?id=<?= $order['id'] ?>" class="btn btn-sm btn-secondary" target="_blank">Invoice</a>
+                                        <?php endif; ?>
                                         <?php if ($canDeleteOrders): ?>
                                             <button type="button" class="btn btn-sm btn-danger js-delete-order" data-id="<?= $order['id'] ?>" data-number="<?= htmlspecialchars($order['internal_id']) ?>">Request Deletion</button>
                                         <?php endif; ?>
@@ -429,55 +433,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
 });
 
-// Deletion and selection must work even when the optional preview cannot load.
+// Deletion must work even when the optional preview cannot load.
 document.addEventListener('DOMContentLoaded', function () {
-    // Bulk selection logic
-    const selectAll = document.getElementById('selectAll');
-    const bulkActions = document.getElementById('bulkActions');
-    const selectedCount = document.getElementById('selectedCount');
     const btnBulkDelete = document.getElementById('btnBulkDelete');
 
-    const updateBulkActions = () => {
-        const checkedCount = document.querySelectorAll('.row-select:checked').length;
-        if (selectedCount) selectedCount.textContent = checkedCount;
-        if (bulkActions) {
-            if (checkedCount > 0) {
-                bulkActions.classList.remove('d-none');
-            } else {
-                bulkActions.classList.add('d-none');
-            }
-        }
-    };
-
-    if (selectAll) {
-        selectAll.addEventListener('change', function() {
-            // Dynamically find all row checkboxes because DataTables can add/remove them
-            const rowCheckboxes = document.querySelectorAll('.row-select');
-            rowCheckboxes.forEach(cb => {
-                cb.checked = this.checked;
-            });
-            updateBulkActions();
-        });
-    }
-
-    // Use event delegation for individual row checkboxes to support DataTables paging/re-rendering
-    document.addEventListener('change', function(e) {
-        if (e.target && e.target.classList.contains('row-select')) {
-            updateBulkActions();
-            
-            // Update selectAll state if one is unchecked
-            if (!e.target.checked && selectAll) {
-                selectAll.checked = false;
-            } else if (selectAll) {
-                const allChecked = document.querySelectorAll('.row-select:not(:checked)').length === 0;
-                selectAll.checked = allChecked;
-            }
-        }
-    });
-
     if (btnBulkDelete) {
+        const table = document.getElementById('ordersTable');
         btnBulkDelete.addEventListener('click', function() {
-            const selectedIds = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
+            const selectedIds = Array.from(table.querySelectorAll('tbody input.row-select:checked'), checkbox => checkbox.value);
             if (selectedIds.length === 0) return;
 
             if (confirm(`Request approval to delete ${selectedIds.length} selected orders?`)) {

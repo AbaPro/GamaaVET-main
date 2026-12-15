@@ -10,6 +10,8 @@ if (!hasPermission('users.activity_logs.view')) {
 
 $page_title = 'Activity Logs';
 $perPage = 100;
+$oldestFirst = ($_GET['date_order'] ?? '') === 'asc';
+$dateOrder = $oldestFirst ? 'ASC' : 'DESC';
 
 function humanizeLogKey(string $key): string
 {
@@ -60,6 +62,23 @@ if (!$hasStructuredColumns) {
 // Everything except the action type, so the summary counts stay meaningful while a type is selected.
 $baseConditions = [];
 $baseParams = [];
+if ($hasStructuredColumns && !isAdminUser()) {
+    $inventoryScope = getInventoryScopeSql('log_inventory');
+    $locationScope = getLocationScopeSql('log_location');
+    $orderScope = getLocationReferenceScopeSql('log_mo.location_id');
+    $transferScope = getInventoryTransferScopeSql('log_source', 'log_destination');
+    $baseConditions[] = "(al.entity_type IS NULL OR al.entity_type <> 'location' OR EXISTS (
+        SELECT 1 FROM locations log_location WHERE log_location.id = al.entity_id AND $locationScope))";
+    $baseConditions[] = "(al.entity_type IS NULL OR al.entity_type <> 'inventory' OR EXISTS (
+        SELECT 1 FROM inventories log_inventory WHERE log_inventory.id = al.entity_id AND $inventoryScope))";
+    $baseConditions[] = "(al.entity_type IS NULL OR al.entity_type <> 'manufacturing_order' OR EXISTS (
+        SELECT 1 FROM manufacturing_orders log_mo WHERE log_mo.id = al.entity_id AND $orderScope))";
+    $baseConditions[] = "(al.entity_type IS NULL OR al.entity_type <> 'inventory_transfer' OR EXISTS (
+        SELECT 1 FROM inventory_transfers log_it
+        JOIN inventories log_source ON log_source.id = log_it.from_inventory_id
+        JOIN inventories log_destination ON log_destination.id = log_it.to_inventory_id
+        WHERE log_it.id = al.entity_id AND $transferScope))";
+}
 if ($hasStructuredColumns && userHasRestrictedFinanceAccess()) {
     $safeLogScope = getSafeScopeSql('log_safe');
     $bankLogScope = getBankScopeSql('log_bank');
@@ -113,7 +132,7 @@ $whereSql = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
 $selectSql = "SELECT al.*, u.name AS user_name
               FROM activity_logs al
               LEFT JOIN users u ON al.user_id = u.id" . $whereSql . "
-              ORDER BY al.created_at DESC, al.id DESC";
+              ORDER BY al.created_at $dateOrder, al.id $dateOrder";
 
 function describeLogUser(array $log, ?array $details): string
 {
@@ -236,6 +255,7 @@ require_once '../../includes/header.php';
     <div class="card mb-4">
         <div class="card-body">
             <form class="row g-3">
+                <?php if ($oldestFirst): ?><input type="hidden" name="date_order" value="asc"><?php endif; ?>
                 <div class="col-md-2">
                     <label class="form-label">User</label>
                     <select name="user_id" class="form-select">
@@ -315,7 +335,11 @@ require_once '../../includes/header.php';
                 <table class="table table-striped table-sm align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th scope="col" class="text-nowrap">Timestamp</th>
+                            <th scope="col" class="text-nowrap" aria-sort="<?= $oldestFirst ? 'ascending' : 'descending'; ?>">
+                                <a class="date-sort-control" href="<?= e(activityLogUrl(['date_order' => $oldestFirst ? null : 'asc', 'page' => null])); ?>">
+                                    Timestamp <span class="date-sort-indicator" aria-hidden="true"></span>
+                                </a>
+                            </th>
                             <th scope="col">User</th>
                             <?php if ($hasStructuredColumns): ?>
                                 <th scope="col">Action</th>

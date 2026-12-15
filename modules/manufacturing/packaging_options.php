@@ -176,7 +176,7 @@ if ($result) {
                                         <span class="badge bg-danger">Inactive</span>
                                     <?php endif; ?>
                                 </td>
-                                <td><?= date('Y-m-d', strtotime($opt['created_at'])); ?></td>
+                                <td data-order="<?= dateSortValue($opt['created_at']) ?>"><?= date('Y-m-d', strtotime($opt['created_at'])); ?></td>
                                 <td>
                                     <div class="btn-group">
                                         <?php if (hasPermission('manufacturing.packaging_options.manage')): ?><a href="packaging_option_edit.php?id=<?= $opt['id']; ?>" class="btn btn-sm btn-outline-warning">

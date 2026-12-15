@@ -8,15 +8,47 @@ const vm = require('node:vm');
 const page = fs.readFileSync(path.join(__dirname, '../modules/sales/order_list.php'), 'utf8');
 const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/<\?=[\s\S]*?\?>/g, '"test-token"');
+const tableTools = fs.readFileSync(path.join(__dirname, '../assets/js/table-tools.js'), 'utf8')
+    .replace('window.GamaaTableTools = { init: init };', 'window.GamaaTableTools = { bindBulkActions: bindBulkActions };');
 const handlers = {};
 const forms = [];
-const selected = [{ value: '42', checked: true }, { value: '43', checked: true }];
+const orders = [{ value: '42', checked: true }, { value: '43', checked: true }];
+let visibleOrders = orders;
 const bulkButton = { addEventListener(event, callback) { this[event] = callback; } };
+const selectedCount = {};
+let bulkActionsHidden;
+const table = {
+    dataset: { tableToolsReady: 'true', tableBulkActions: 'bulkActions' },
+    addEventListener() {},
+    querySelector() { return null; },
+    querySelectorAll(selector) {
+        assert.equal(selector, 'tbody input.row-select:checked');
+        return visibleOrders.filter(order => order.checked);
+    }
+};
+const elements = {
+    btnBulkDelete: bulkButton,
+    ordersTable: table,
+    bulkActions: {
+        classList: { toggle(_, hidden) { bulkActionsHidden = hidden; } },
+        querySelectorAll(selector) {
+            assert.equal(selector, '[data-table-selection-count]');
+            return [selectedCount];
+        }
+    }
+};
+let redraw;
+const dataTable = {
+    on(event, callback) {
+        assert.equal(event, 'draw');
+        redraw = callback;
+    }
+};
+const window = {};
 let confirmed = true;
 const document = {
     addEventListener(event, callback) { (handlers[event] ||= []).push(callback); },
-    getElementById(id) { return id === 'btnBulkDelete' ? bulkButton : null; },
-    querySelectorAll(selector) { return selector === '.row-select:checked' ? selected : []; },
+    getElementById(id) { return elements[id] || null; },
     createElement(tag) {
         return {
             tag, children: [],
@@ -26,7 +58,8 @@ const document = {
     },
     body: { appendChild() {} }
 };
-vm.runInNewContext(script, { document, confirm() { return confirmed; } });
+vm.runInNewContext(tableTools + '\n' + script, { document, window, confirm() { return confirmed; } });
+window.GamaaTableTools.bindBulkActions(table, dataTable);
 handlers.DOMContentLoaded.forEach(callback => callback());
 assert.equal(handlers.click.length, 1, 'Deletion initializes without Bootstrap or a preview modal');
 
@@ -50,6 +83,17 @@ assert.equal(forms.length, 2);
 assert.deepEqual(forms[1].children.map(input => [input.name, input.value]), [
     ['deletion_token', 'test-token'], ['order_ids[]', '42'], ['order_ids[]', '43']
 ]);
+
+visibleOrders = [];
+redraw();
+assert.equal(selectedCount.textContent, '0');
+assert.equal(bulkActionsHidden, true);
+bulkButton.click();
+assert.equal(forms.length, 2, 'Off-page selections cannot be submitted for deletion');
+visibleOrders = orders;
+redraw();
+assert.equal(selectedCount.textContent, '2');
+assert.equal(bulkActionsHidden, false);
 
 confirmed = false;
 handlers.click[0](event);

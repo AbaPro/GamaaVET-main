@@ -190,7 +190,7 @@ require_once '../../../includes/header.php';
                         <table class="table table-hover mb-0">
                             <thead class="table-light">
                                 <tr>
-                                    <th class="ps-3">Date</th>
+                                    <th class="ps-3" data-date-sort>Date</th>
                                     <th>Method</th>
                                     <th>Account/Safe</th>
                                     <th>Reference</th>
@@ -202,7 +202,7 @@ require_once '../../../includes/header.php';
                             <tbody>
                                 <?php foreach ($payments as $p): ?>
                                 <tr>
-                                    <td class="ps-3 small"><?= date('M j, Y', strtotime($p['transaction_date'])) ?></td>
+                                    <td class="ps-3 small" data-order="<?= dateSortValue($p['transaction_date']) ?>"><?= date('M j, Y', strtotime($p['transaction_date'])) ?></td>
                                     <td><?= ucfirst($p['payment_method']) ?></td>
                                     <td>
                                         <?php if ($p['safe_name']): ?>

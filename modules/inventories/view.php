@@ -228,7 +228,7 @@ $ariaSort = static function (string $column) use ($sortBy, $sortDir): string {
         <h5 class="card-title mb-0">Inventory Items</h5>
         <div id="bulkActions" class="d-none">
             <?php if (hasPermission('inventories.delete')): ?><button type="button" class="btn btn-sm btn-danger" id="btnBulkDelete">
-                <i class="fas fa-trash me-1"></i> Bulk Remove (<span id="selectedCount">0</span>)
+                <i class="fas fa-trash me-1"></i> Bulk Remove (<span data-table-selection-count>0</span> on this page)
             </button><?php endif; ?>
         </div>
     </div>
@@ -299,7 +299,7 @@ $ariaSort = static function (string $column) use ($sortBy, $sortDir): string {
             </div>
         </form>
         <div class="table-responsive">
-            <table class="table table-hover js-datatable">
+            <table id="inventoryItemsTable" class="table table-hover js-datatable" data-table-bulk-actions="bulkActions">
                 <thead>
                     <tr>
                         <th width="40"><input type="checkbox" class="form-check-input" id="selectAll"></th>
@@ -609,49 +609,11 @@ $(document).ready(function() {
         setTimeout(() => $('#product_search').focus(), 500);
     });
 
-    // Bulk selection and action logic
-    const selectAll = document.getElementById('selectAll');
-    const bulkActions = document.getElementById('bulkActions');
-    const selectedCount = document.getElementById('selectedCount');
     const btnBulkDelete = document.getElementById('btnBulkDelete');
-
-    const updateBulkActions = () => {
-        const checkedCount = document.querySelectorAll('.row-select:checked').length;
-        if (selectedCount) selectedCount.textContent = checkedCount;
-        if (bulkActions) {
-            if (checkedCount > 0) {
-                bulkActions.classList.remove('d-none');
-            } else {
-                bulkActions.classList.add('d-none');
-            }
-        }
-    };
-
-    if (selectAll) {
-        selectAll.addEventListener('change', function() {
-            const rowCheckboxes = document.querySelectorAll('.row-select');
-            rowCheckboxes.forEach(cb => {
-                cb.checked = this.checked;
-            });
-            updateBulkActions();
-        });
-    }
-
-    document.addEventListener('change', function(e) {
-        if (e.target && e.target.classList.contains('row-select')) {
-            updateBulkActions();
-            if (!e.target.checked && selectAll) {
-                selectAll.checked = false;
-            } else if (selectAll) {
-                const allChecked = document.querySelectorAll('.row-select:not(:checked)').length === 0;
-                selectAll.checked = allChecked;
-            }
-        }
-    });
-
     if (btnBulkDelete) {
+        const table = document.getElementById('inventoryItemsTable');
         btnBulkDelete.addEventListener('click', function() {
-            const selectedIds = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
+            const selectedIds = Array.from(table.querySelectorAll('tbody input.row-select:checked'), checkbox => checkbox.value);
             if (selectedIds.length === 0) return;
 
             if (confirm(`Are you sure you want to remove ${selectedIds.length} selected products from this inventory?`)) {

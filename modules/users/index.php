@@ -134,7 +134,7 @@ include __DIR__ . '/../../includes/header.php';
                                                 <?= $user['is_active'] ? 'Active' : 'Inactive' ?>
                                             </span>
                                         </td>
-                                        <td>
+                                        <td data-order="<?= dateSortValue($user['last_login'] ?? null) ?>">
                                             <p class="text-xs font-weight-bold mb-0">
                                                 <?= $user['last_login'] ? formatDateTime($user['last_login']) : 'Never' ?>
                                             </p>
@@ -249,6 +249,7 @@ include __DIR__ . '/../../includes/header.php';
                     </div>
                     <?php renderUserSafeAccessForm(); ?>
                     <?php renderUserBankAccessForm(); ?>
+                    <?php renderUserLocationAccessForm(); ?>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>

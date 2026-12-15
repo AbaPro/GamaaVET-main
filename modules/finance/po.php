@@ -42,7 +42,7 @@ $result = $conn->query($sql);
                             <?php endif; ?>
                         </td>
                         <td><?= htmlspecialchars($row['vendor']); ?></td>
-                        <td><?= $row['order_date']; ?></td>
+                        <td data-order="<?= dateSortValue($row['order_date']) ?>"><?= $row['order_date']; ?></td>
                         <td><?= number_format($row['total_amount'],2); ?></td>
                         <td><?= number_format($row['paid_amount'],2); ?></td>
                         <td class="<?= $balance > 0 ? 'text-danger fw-semibold' : 'text-success'; ?>"><?= number_format($balance, 2); ?></td>

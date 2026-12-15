@@ -5,8 +5,8 @@ require_once __DIR__ . '/deletion_approval.php';
 require_once 'transfer_helpers.php';
 
 $canCreateTransfers = hasPermission('finance.transfers.create');
-$canApproveTransfers = hasPermission('finance.transfers.approve');
-if (!$canCreateTransfers && !$canApproveTransfers && !hasPermission('finance.transfers.delete')) {
+$canAcceptTransfers = canAcceptFinanceTransfers();
+if (!$canAcceptTransfers && !canViewAllFinanceTransfers()) {
     setAlert('danger', 'Access denied.');
     redirect('../../dashboard.php');
 }
@@ -114,7 +114,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $approverCanAccessRegion = $loginRegion === 'factory'
         || userHasPermissionKey($assignedApproverId, 'region.' . $loginRegion);
     if ($assignedApproverId <= 0
-        || !userHasPermissionKey($assignedApproverId, 'finance.transfers.approve')
+        || (!userHasPermissionKey($assignedApproverId, 'finance.transfers.accept')
+            && !userHasPermissionKey($assignedApproverId, 'finance.transfers.approve'))
         || !$approverCanAccessRegion) {
         setAlert('danger', 'Select a user who is allowed to approve finance transfers.');
         redirect('transfers.php');
@@ -260,7 +261,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('transfers.php');
 }
 
-$transferScope = financeTransferScopeSql('f');
+$transferScope = financeTransferViewScopeSql();
 $transferSql = financeTransferSelectSql() . " WHERE $transferScope ORDER BY f.transaction_date DESC, f.created_at DESC, f.id DESC";
 $result = $conn->query($transferSql);
 
@@ -313,7 +314,11 @@ foreach (getCurrencyRates() as $code => $currencyRow) {
     }
 }
 $currencyRates['EGP'] = 1.0;
-$approvers = getUsersWithPermission('finance.transfers.approve');
+$approvers = array_column(array_merge(
+    getUsersWithPermission('finance.transfers.approve'),
+    getUsersWithPermission('finance.transfers.accept')
+), null, 'id');
+usort($approvers, static fn($a, $b) => strcasecmp($a['name'], $b['name']));
 $loginRegion = $_SESSION['login_region'] ?? 'factory';
 if ($loginRegion !== 'factory') {
     $regionPermission = 'region.' . $loginRegion;
@@ -373,7 +378,7 @@ require_once '../../includes/header.php';
                                 ? 'Waiting: ' . $row['assigned_approver_name']
                                 : '-'
                         );
-                        $mayApprove = $status === 'pending' && $canApproveTransfers
+                        $mayApprove = $status === 'pending' && $canAcceptTransfers
                             && ((int)$row['assigned_approver_id'] === $currentUserId || isAdminUser())
                             && ((int)$row['created_by'] !== $currentUserId || isAdminUser());
                         ?>
@@ -416,7 +421,7 @@ require_once '../../includes/header.php';
                             <td><?= e($row['requested_by_name'] ?: 'System'); ?></td>
                             <td><?= e($approvalDisplay); ?></td>
                             <td><?= renderAttachmentThumbnails($transferImages[(int)$row['id']] ?? []); ?></td>
-                            <td><?= date('M d, Y', strtotime($row['transaction_date'])); ?></td>
+                            <td data-order="<?= dateSortValue($row['transaction_date']) ?>"><?= date('M d, Y', strtotime($row['transaction_date'])); ?></td>
                             <td>
                                 <a href="transfer_details.php?id=<?= (int)$row['id']; ?>" class="btn btn-sm btn-outline-info mb-1">Details</a>
                                 <?php renderFinanceDeletionRequest('transfer', $row['id']); ?>
@@ -547,8 +552,6 @@ require_once '../../includes/header.php';
         </div>
     </div>
 </div>
-<?php endif; ?>
-
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const accountOptions = <?= json_encode($accountOptions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
@@ -643,5 +646,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 });
 </script>
+<?php endif; ?>
 
 <?php require_once '../../includes/footer.php'; ?>

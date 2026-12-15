@@ -13,8 +13,9 @@ $page_title = 'Inventory Transfers';
 require_once '../../includes/header.php';
 
 // Fetch transfers
-$sourceScope = getInventoryChannelScopeSql('i1');
-$destinationScope = getInventoryChannelScopeSql('i2');
+$transferScope = getInventoryTransferScopeSql('i1', 'i2');
+$sourceAccess = getLocationAssignmentScopeSql('i1.location_id');
+$destinationAccess = getLocationAssignmentScopeSql('i2.location_id');
 $sql = "SELECT it.*,
                i1.name as from_inventory,
                i2.name as to_inventory,
@@ -22,6 +23,7 @@ $sql = "SELECT it.*,
                ru.name as received_by_name,
                vu.name as verified_by_name,
                ju.name as rejected_by_name,
+               ($sourceAccess) AS source_access, ($destinationAccess) AS destination_access,
                COALESCE(items.item_count, 0) as item_count,
                COALESCE(items.total_quantity, 0) as total_quantity
         FROM inventory_transfers it
@@ -36,7 +38,7 @@ $sql = "SELECT it.*,
             FROM transfer_items
             GROUP BY transfer_id
         ) items ON items.transfer_id = it.id
-        WHERE $sourceScope AND $destinationScope
+        WHERE $transferScope
         ORDER BY it.created_at DESC";
 $result = $conn->query($sql);
 
@@ -55,15 +57,16 @@ $statusColors = [
 ];
 
 $transferImagesByTransfer = [];
-$tiRes = $conn->query("SELECT images.inventory_transfer_id, images.file_path, images.original_name
+$tiRes = $conn->query("SELECT images.id, images.inventory_transfer_id, images.original_name
                        FROM inventory_transfer_images images
                        JOIN inventory_transfers it ON it.id = images.inventory_transfer_id
                        JOIN inventories i1 ON i1.id = it.from_inventory_id
                        JOIN inventories i2 ON i2.id = it.to_inventory_id
-                       WHERE $sourceScope AND $destinationScope
+                       WHERE $transferScope
                        ORDER BY images.created_at ASC");
 if ($tiRes) {
     while ($tiRow = $tiRes->fetch_assoc()) {
+        $tiRow['url'] = 'transfer_image.php?id=' . (int)$tiRow['id'];
         $transferImagesByTransfer[$tiRow['inventory_transfer_id']][] = $tiRow;
     }
 }
@@ -111,13 +114,13 @@ if ($tiRes) {
                             $status = $row['status'];
                             $isAssignedReceiver = (int)$row['received_by'] === $currentUserId;
                             // Only the assigned receiver may confirm; admins can step in.
-                            $showReceiveActions = $status === 'pending' && $canReceive && ($isAssignedReceiver || $isAdmin);
+                            $showReceiveActions = $row['destination_access'] && $status === 'pending' && $canReceive && ($isAssignedReceiver || $isAdmin);
                             // A verifier who received it cannot sign off on their own work.
                             $ownAction = $isAssignedReceiver || (int)$row['transferred_by'] === $currentUserId;
                             $showVerifyActions = $status === 'transferred' && $canVerify && (!$ownAction || $isAdmin);
-                            $canEdit = $status !== 'rejected'
+                            $canEdit = $row['source_access'] && $status !== 'rejected'
                                 && (($canCreateTransfer && (int)$row['requested_by'] === $currentUserId) || $isAdmin);
-                            $canDelete = ($canCreateTransfer && in_array($status, ['pending', 'rejected'], true)) || $isAdmin;
+                            $canDelete = $row['source_access'] && (($canCreateTransfer && in_array($status, ['pending', 'rejected'], true)) || $isAdmin);
 
                             $lastAction = $row['created_at'];
                             foreach (['rejected_at', 'verified_at', 'transferred_at', 'received_at'] as $tsField) {
@@ -144,9 +147,9 @@ if ($tiRes) {
                             <td><?= htmlspecialchars($row['requested_by_name'] ?? 'System') ?></td>
                             <td><?= htmlspecialchars($row['received_by_name'] ?? '-') ?></td>
                             <td><?= htmlspecialchars($row['verified_by_name'] ?? '-') ?></td>
-                            <td><?= date('M d, Y H:i', strtotime($lastAction)) ?></td>
+                            <td data-order="<?= dateSortValue($lastAction) ?>"><?= date('M d, Y H:i', strtotime($lastAction)) ?></td>
                             <td>
-                                <?php echo renderAttachmentThumbnails($transferImagesByTransfer[$row['id']] ?? []); ?>
+                                <?php echo renderAttachmentThumbnails($transferImagesByTransfer[$row['id']] ?? [], 'url', 'original_name', ''); ?>
                             </td>
                             <td>
                                 <a href="transfer_details.php?id=<?= $row['id'] ?>" class="btn btn-sm btn-outline-info">

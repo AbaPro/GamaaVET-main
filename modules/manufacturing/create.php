@@ -29,7 +29,7 @@ if ($salesOrderId > 0 || $salesOrderItemId > 0) {
                        SELECT SUM(ip.quantity)
                        FROM inventory_products ip
                        JOIN inventories si ON si.id = ip.inventory_id
-                       WHERE ip.product_id = oi.product_id AND " . getInventoryChannelScopeSql('si') . "
+                       WHERE ip.product_id = oi.product_id AND " . getInventoryScopeSql('si') . "
                    ), 0) AS current_stock
             FROM orders o
             JOIN order_items oi ON oi.order_id = o.id
@@ -73,7 +73,7 @@ if ($productResult) {
 }
 
 $locations = [];
-$locationsResult = $conn->query("SELECT id, name, address FROM locations l WHERE is_active = 1 AND " . getLocationChannelScopeSql('l') . " ORDER BY name");
+$locationsResult = $conn->query("SELECT id, name, address FROM locations l WHERE is_active = 1 AND " . getLocationScopeSql('l') . " ORDER BY name");
 if ($locationsResult) {
     while ($locationRow = $locationsResult->fetch_assoc()) {
         $locations[] = $locationRow;

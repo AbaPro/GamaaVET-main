@@ -81,7 +81,7 @@ require_once '../../includes/header.php';
         <?php endforeach; ?>
     </nav>
     <div class="table-responsive"><table class="table table-hover">
-        <thead><tr><th>Request</th><th>Record</th><th>Requested by</th><th>Created</th><th>Status</th><th>Reviewed by</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Request</th><th>Record</th><th>Requested by</th><th data-date-sort>Created</th><th>Status</th><th>Reviewed by</th><th>Actions</th></tr></thead>
         <tbody><?php if (!$requests): ?>
             <tr><td colspan="7" class="text-center text-muted py-4">No deletion requests in this category.</td></tr>
         <?php endif; ?>
@@ -97,7 +97,7 @@ require_once '../../includes/header.php';
                 <?php if ($recordUrl = financeDeletionRecordUrl($request['entity_type'], $request['entity_id'])): ?>
                     <a href="<?= htmlspecialchars($recordUrl) ?>" class="btn btn-sm btn-outline-primary ms-1">View</a>
                 <?php endif; ?></td>
-            <td><?= htmlspecialchars($request['requester'] ?? '') ?></td><td><?= htmlspecialchars($request['created_at']) ?></td>
+            <td><?= htmlspecialchars($request['requester'] ?? '') ?></td><td data-order="<?= dateSortValue($request['created_at']) ?>"><?= htmlspecialchars($request['created_at']) ?></td>
             <td><?= htmlspecialchars($request['status']) ?></td><td><?= htmlspecialchars($request['reviewer'] ?? '') ?></td>
             <td><?php if ($canReview): ?>
                 <?php if ($recordUrl && $route && hasPermission($permission)): ?>

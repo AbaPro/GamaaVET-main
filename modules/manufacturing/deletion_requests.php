@@ -9,11 +9,15 @@ if (!hasPermission('manufacturing.view') || (!$canApprove && !hasPermission('man
     exit;
 }
 $userId = (int)$_SESSION['user_id'];
+$scope = getLocationReferenceScopeSql('deletion_order.location_id');
+$orderScope = isAdminUser() ? '1=1' : "(d.entity_type <> 'order' OR EXISTS (
+    SELECT 1 FROM manufacturing_orders deletion_order WHERE deletion_order.id = d.entity_id AND $scope))";
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         manufacturingDeletionValidateToken();
         if (!$canApprove) throw new DomainException('Manufacturing deletion approval permission is required.');
-        $stmt = $pdo->prepare("UPDATE manufacturing_deletion_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = NOW() WHERE id = ? AND account_id = ? AND status = 'pending' AND (requested_by <> ? OR ? = 1)");
+        $stmt = $pdo->prepare("UPDATE manufacturing_deletion_requests d SET status = 'rejected', reviewed_by = ?, reviewed_at = NOW()
+            WHERE id = ? AND account_id = ? AND status = 'pending' AND (requested_by <> ? OR ? = 1) AND $orderScope");
         $stmt->execute([$userId, (int)($_POST['reject'] ?? 0), getCurrentAccountId(), $userId, (int)isAdminUser()]);
         if ($stmt->rowCount() !== 1) throw new DomainException('Request unavailable. You cannot review your own request.');
         $rejectedStmt = $pdo->prepare('SELECT entity_type, entity_id FROM manufacturing_deletion_requests WHERE id = ?');
@@ -25,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('deletion_requests.php');
 }
 $sql = 'SELECT d.*, u.name AS requester, reviewer.name AS reviewer FROM manufacturing_deletion_requests d LEFT JOIN users u ON u.id = d.requested_by LEFT JOIN users reviewer ON reviewer.id = d.reviewed_by WHERE d.account_id = ?';
+$sql .= " AND $orderScope";
 $args = [getCurrentAccountId()];
 if (!$canApprove) { $sql .= ' AND d.requested_by = ?'; $args[] = $userId; }
 $stmt = $pdo->prepare($sql . ' ORDER BY d.id DESC LIMIT 200');
@@ -38,7 +43,7 @@ require_once '../../includes/header.php';
     <p>Records remain unchanged until an authorized user approves deletion. Admins can approve their own requests. Approvers also need manufacturing deletion permission and access to the record. Formula templates require unlocked formulas.</p>
     <?php include '../../includes/messages.php'; ?>
     <div class="table-responsive"><table class="table table-hover">
-        <thead><tr><th>Request</th><th>Record</th><th>Requested by</th><th>Created</th><th>Status</th><th>Reviewed by</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Request</th><th>Record</th><th>Requested by</th><th data-date-sort>Created</th><th>Status</th><th>Reviewed by</th><th>Actions</th></tr></thead>
         <tbody><?php foreach ($requests as $request):
             $config = manufacturingDeletionConfig($request['entity_type']);
             $canReview = $canApprove && $request['status'] === 'pending' && ((int)$request['requested_by'] !== $userId || isAdminUser());
@@ -58,7 +63,7 @@ require_once '../../includes/header.php';
                 <?php if ($recordExists): ?>
                     <a href="<?= htmlspecialchars($recordPages[$request['entity_type']] . '?id=' . (int)$request['entity_id']) ?>" class="btn btn-sm btn-outline-primary ms-1">View</a>
                 <?php endif; ?></td>
-            <td><?= htmlspecialchars($request['requester'] ?? '') ?></td><td><?= htmlspecialchars($request['created_at']) ?></td>
+            <td><?= htmlspecialchars($request['requester'] ?? '') ?></td><td data-order="<?= dateSortValue($request['created_at']) ?>"><?= htmlspecialchars($request['created_at']) ?></td>
             <td><?= htmlspecialchars($request['status']) ?></td><td><?= htmlspecialchars($request['reviewer'] ?? '') ?></td>
             <td><?php if ($canReview): ?>
                 <?php if ($recordExists && $config && hasPermission('manufacturing.delete') && ($request['entity_type'] !== 'template' || (hasPermission('manufacturing.formula.view_all') && areFormulasUnlocked()))): ?>

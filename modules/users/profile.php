@@ -295,7 +295,7 @@ require_once '../../includes/header.php';
               <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
                   <tr>
-                    <th class="ps-4">When</th>
+                    <th class="ps-4" data-date-sort aria-sort="descending">When</th>
                     <th>Action</th>
                     <th>Details</th>
                     <th class="text-end pe-4">IP</th>
@@ -304,7 +304,7 @@ require_once '../../includes/header.php';
                 <tbody>
                   <?php foreach ($logs as $log): ?>
                     <tr>
-                      <td class="ps-4 text-muted small" style="white-space: nowrap;">
+                      <td class="ps-4 text-muted small" style="white-space: nowrap;" data-order="<?= dateSortValue($log['created_at']) ?>">
                         <?= formatDateTime($log['created_at']) ?>
                       </td>
                       <td class="fw-semibold">

@@ -27,7 +27,8 @@ if ($orderId <= 0) {
 }
 
 // Check if order exists
-$orderStmt = $conn->prepare("SELECT id, order_number, status, customer_id FROM manufacturing_orders WHERE id = ?");
+$scope = getLocationReferenceScopeSql('mo.location_id');
+$orderStmt = $conn->prepare("SELECT id, order_number, status, customer_id FROM manufacturing_orders mo WHERE id = ? AND $scope");
 $orderStmt->bind_param('i', $orderId);
 $orderStmt->execute();
 $order = $orderStmt->get_result()->fetch_assoc();

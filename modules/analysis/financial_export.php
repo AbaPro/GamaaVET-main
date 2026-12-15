@@ -582,7 +582,7 @@ $invSql = "SELECT p.id, p.sku, p.name as product_name, p.type, p.unit, p.cost_pr
                    price_avg.avg_unit_price, price_avg.avg_sell_price,
                    COALESCE((SELECT SUM(ip.quantity) FROM inventory_products ip
                              JOIN inventories inv ON ip.inventory_id = inv.id
-                             WHERE ip.product_id = p.id AND inv.is_active = 1 AND " . getInventoryChannelScopeSql('inv') . "), 0) AS total_quantity
+                             WHERE ip.product_id = p.id AND inv.is_active = 1 AND " . getInventoryScopeSql('inv') . "), 0) AS total_quantity
             FROM products p
             LEFT JOIN categories c1 ON p.category_id = c1.id
             LEFT JOIN categories c2 ON p.subcategory_id = c2.id

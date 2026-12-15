@@ -371,10 +371,10 @@ require_once '../../includes/header.php';
     <div class="card-header"><h5 class="card-title mb-0">Balance Settlement History</h5></div>
     <div class="card-body"><div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
-            <thead><tr><th>Date</th><th class="text-end">Previous</th><th class="text-end">New</th><th class="text-end">Change</th><th>Reason</th><th>Settled By</th><th>Actions</th></tr></thead>
+            <thead><tr><th data-date-sort>Date</th><th class="text-end">Previous</th><th class="text-end">New</th><th class="text-end">Change</th><th>Reason</th><th>Settled By</th><th>Actions</th></tr></thead>
             <tbody><?php foreach ($balanceAdjustments as $adjustment): $change = (float)$adjustment['new_balance'] - (float)$adjustment['previous_balance']; ?>
                 <tr>
-                    <td><?php echo date('M d, Y', strtotime($adjustment['transaction_date'])); ?></td>
+                    <td data-order="<?= dateSortValue($adjustment['transaction_date']) ?>"><?php echo date('M d, Y', strtotime($adjustment['transaction_date'])); ?></td>
                     <td class="text-end"><?php echo number_format((float)$adjustment['previous_balance'], 2); ?></td>
                     <td class="text-end fw-semibold"><?php echo number_format((float)$adjustment['new_balance'], 2); ?></td>
                     <td class="text-end <?php echo $change < 0 ? 'text-danger' : 'text-success'; ?>"><?php echo ($change > 0 ? '+' : '') . number_format($change, 2); ?></td>
@@ -409,7 +409,7 @@ require_once '../../includes/header.php';
                     <?php if ($transactions_result->num_rows > 0): ?>
                         <?php while ($transaction = $transactions_result->fetch_assoc()): ?>
                             <tr>
-                                <td><?php echo date('M d, Y', strtotime($transaction['transaction_date'])); ?></td>
+                                <td data-order="<?= dateSortValue($transaction['transaction_date']) ?>"><?php echo date('M d, Y', strtotime($transaction['transaction_date'])); ?></td>
                                 <td>
                                     <span class="badge bg-<?php echo $transaction['type'] === 'expense_payment' ? 'primary' : ($transaction['type'] === 'deposit' || $transaction['type'] === 'refund' ? 'success' : 'danger'); ?>">
                                         <?php echo $transaction['type'] === 'expense_payment' ? 'Expense payment' : ucfirst($transaction['type']); ?>

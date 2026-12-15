@@ -325,7 +325,7 @@ function financeRestoreSalesInvoiceStock($orderId) {
         }
         foreach ($movements as $movement) {
             if ((int)$movement['product_id'] !== (int)$item['product_id'] || (float)$movement['change_quantity'] >= 0) throw new DomainException('Invoice inventory movements are inconsistent.');
-            $scope = getInventoryChannelScopeSql('i');
+            $scope = getInventoryScopeSql('i');
             $scopeStmt = $pdo->prepare("SELECT i.id FROM inventories i WHERE i.id = ? AND $scope FOR UPDATE");
             $scopeStmt->execute([$movement['inventory_id']]);
             if (!$scopeStmt->fetchColumn()) throw new DomainException('You do not have access to this invoice inventory.');

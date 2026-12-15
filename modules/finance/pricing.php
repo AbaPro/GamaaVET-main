@@ -71,7 +71,7 @@ require_once '../../includes/header.php';
                 <thead class="table-light">
                     <tr>
                         <th>#</th><th>Order</th><th>Customer</th><th class="text-end">Products</th><th class="text-end">Margin</th>
-                        <th class="text-end">Total Cost</th><th class="text-end">Selling Price</th><th>Updated</th><th>By</th><th></th>
+                        <th class="text-end">Total Cost</th><th class="text-end">Selling Price</th><th data-date-sort aria-sort="descending">Updated</th><th>By</th><th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -84,7 +84,7 @@ require_once '../../includes/header.php';
                             <td class="text-end"><?= e(rtrim(rtrim(number_format((float)$row['margin_percent'], 2, '.', ''), '0'), '.')); ?>%</td>
                             <td class="text-end text-nowrap"><?= e(formatCurrency($row['total_cost'], $row['currency'])); ?></td>
                             <td class="text-end text-nowrap fw-semibold"><?= e(formatCurrency($row['total_selling_price'], $row['currency'])); ?></td>
-                            <td class="text-nowrap"><?= e(formatDateTime($row['updated_at'])); ?></td>
+                            <td class="text-nowrap" data-order="<?= dateSortValue($row['updated_at']) ?>"><?= e(formatDateTime($row['updated_at'])); ?></td>
                             <td><?= e($row['created_by_name'] ?? ''); ?></td>
                             <td class="text-end text-nowrap">
                                 <a href="pricing_edit.php?id=<?= (int)$row['id']; ?>" class="btn btn-sm btn-outline-primary"><?= $canManage ? 'Open' : 'View'; ?></a>

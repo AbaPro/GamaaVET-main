@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/../../includes/location_assignments.php';
+
 // Start session if not already started
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -126,6 +128,43 @@ function renderUserBankAccessForm($user = []) {
     <?php
 }
 
+function renderUserLocationAccessForm($user = []) {
+    global $conn;
+    $userId = (int)($user['id'] ?? 0);
+    $locations = $conn->query("SELECT l.id, l.name, l.is_active, ula.user_id AS assigned
+        FROM locations l LEFT JOIN user_location_assignments ula ON ula.location_id = l.id AND ula.user_id = $userId
+        ORDER BY l.is_active DESC, l.name");
+    ?>
+    <fieldset class="mt-3" aria-describedby="location_access_help">
+        <input type="hidden" name="location_assignments_present" value="1">
+        <legend class="form-label fs-6">Factory Locations</legend>
+        <div class="border rounded p-2 overflow-auto" style="max-height: 12rem">
+            <?php while ($location = $locations->fetch_assoc()): ?>
+                <?php $locationId = (int)$location['id']; ?>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="location_ids[]" value="<?= $locationId ?>"
+                        id="user-location-<?= $locationId ?>" <?= $location['assigned'] ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="user-location-<?= $locationId ?>">
+                    <?= e($location['name'] . ($location['is_active'] ? '' : ' (Inactive)')) ?>
+                    </label>
+                </div>
+            <?php endwhile; ?>
+            <?php if (!$locations->num_rows): ?><span class="text-muted">Create a location to assign it here.</span><?php endif; ?>
+        </div>
+        <small class="text-muted" id="location_access_help">Select each location this user can access. Administrators can access all locations in their login channel.</small>
+    </fieldset>
+    <?php
+}
+
+function userLocationAssignmentsFromForm($data) {
+    if (!isset($data['location_assignments_present'])) return null;
+    $token = $data['safe_access_token'] ?? '';
+    if (!is_string($token) || $token === '' || !hash_equals($_SESSION['user_safe_access_token'] ?? '', $token)) {
+        throw new DomainException('Invalid location assignment request. Refresh the page.');
+    }
+    return parseLocationAssignmentIds($data['location_ids'] ?? []);
+}
+
 function createUser($data) {
     global $conn;
     
@@ -158,6 +197,7 @@ function createUser($data) {
         $bankAccess = userBankAccessFromForm($data);
     } catch (DomainException $e) { return false; }
 
+    $locationIds = userLocationAssignmentsFromForm($data);
     $stmt = $conn->prepare("INSERT INTO users (username, password, name, email, role, role_id, is_active, region, safe_access_ids, bank_access_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     $stmt->bind_param("sssssiisss",
         $data['username'],
@@ -172,10 +212,20 @@ function createUser($data) {
         $bankAccess
     );
 
-    if (!$stmt->execute()) {
-        return false;
+    $conn->begin_transaction();
+    try {
+        if (!$stmt->execute()) {
+            $conn->rollback();
+            return false;
+        }
+        $userId = $stmt->insert_id;
+        if ($locationIds !== null) replaceLocationAssignments($userId, $locationIds);
+        $conn->commit();
+    } catch (Throwable $error) {
+        $conn->rollback();
+        throw $error;
     }
-    logActivity("Created user: {$data['username']}", ['name' => $data['name'], 'role' => $role_slug, 'active' => (bool)$is_active], 'create', 'user', $stmt->insert_id);
+    logActivity("Created user: {$data['username']}", ['name' => $data['name'], 'role' => $role_slug, 'active' => (bool)$is_active, 'location_ids' => $locationIds], 'create', 'user', $userId);
     return true;
 }
 
@@ -210,6 +260,8 @@ function updateUser($id, $data) {
 
     if (!isset($data['safe_access_mode'])) $safeAccess = getUserById($id)['safe_access_ids'] ?? null;
     if (!isset($data['bank_access_mode'])) $bankAccess = getUserById($id)['bank_access_ids'] ?? null;
+
+    $locationIds = userLocationAssignmentsFromForm($data);
 
     // Check if password is being updated
     if (!empty($data['password'])) {
@@ -248,10 +300,20 @@ function updateUser($id, $data) {
         );
     }
     
-    if (!$stmt->execute()) {
-        return false;
+    $conn->begin_transaction();
+    try {
+        if (!$stmt->execute()) {
+            $conn->rollback();
+            return false;
+        }
+        if ($locationIds !== null) replaceLocationAssignments($id, $locationIds);
+        $conn->commit();
+    } catch (Throwable $error) {
+        $conn->rollback();
+        throw $error;
     }
     $changes = ['username' => $data['username'], 'role' => $role_slug, 'active' => (bool)$is_active, 'safe_access_ids' => $safeAccess, 'bank_access_ids' => $bankAccess];
+    if ($locationIds !== null) $changes['location_ids'] = $locationIds;
     if (!empty($data['password'])) {
         $changes['password'] = 'changed';
     }

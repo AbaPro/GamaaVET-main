@@ -93,7 +93,7 @@ require_once '../../../includes/header.php';
                                 <td><?= $cat['id'] ?></td>
                                 <td><strong><?= htmlspecialchars($cat['name']) ?></strong></td>
                                 <td><?= htmlspecialchars($cat['description']) ?></td>
-                                <td><?= date('M j, Y', strtotime($cat['created_at'])) ?></td>
+                                <td data-order="<?= dateSortValue($cat['created_at']) ?>"><?= date('M j, Y', strtotime($cat['created_at'])) ?></td>
                                 <td class="text-end">
                                     <?php if (hasPermission('finance.deletions.request')): ?>
                                     <form method="post" class="d-inline" onsubmit="return confirm('Request approval to delete this category?');">

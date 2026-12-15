@@ -79,7 +79,7 @@ include '../../includes/header.php';
                             <tr>
                                 <td><?php echo $region['id']; ?></td>
                                 <td><?php echo htmlspecialchars($region['name']); ?></td>
-                                <td><?php echo $region['created_at']; ?></td>
+                                <td data-order="<?= dateSortValue($region['created_at']) ?>"><?php echo $region['created_at']; ?></td>
                                 <td>
                                     <?php if (hasPermission('regions.edit')): ?>
                                         <a href="edit.php?id=<?php echo $region['id']; ?>" class="btn btn-sm btn-info">

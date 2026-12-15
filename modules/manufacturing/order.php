@@ -55,6 +55,7 @@ $orderStmt = $conn->prepare("
     LEFT JOIN bottle_sizes bs ON bs.id = mo.bottle_size_id
     WHERE mo.id = ?
       AND " . getCustomerChannelScopeSql('c', 'customer_factory') . "
+      AND " . getLocationReferenceScopeSql('mo.location_id') . "
     LIMIT 1
 ");
 $orderStmt->bind_param('i', $orderId);
@@ -381,6 +382,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($order['status'] === 'cancelled') {
         setAlert('danger', 'This manufacturing order is cancelled. Its steps cannot be changed.');
         redirect('order.php?id=' . $orderId);
+    }
+
+    $qualityAssignments = null;
+    if ($stepKey === 'quality' && isset($_POST['quality_assignments_present'])) {
+        $submittedAssignments = $_POST['quality_assignments'] ?? [];
+        $qualityAssignments = [];
+        try {
+            if (!is_array($submittedAssignments)) throw new DomainException('Invalid quality responsibilities.');
+            foreach ($submittedAssignments as $assignment) {
+                if (!is_string($assignment['name'] ?? null) || !is_string($assignment['responsibilities'] ?? null)) {
+                    throw new DomainException('Invalid quality responsibility entry.');
+                }
+                $name = trim($assignment['name']);
+                $responsibilities = trim($assignment['responsibilities']);
+                if ($name === '' && $responsibilities === '') continue;
+                if ($name === '' || $responsibilities === '') {
+                    throw new DomainException('Enter both Name and Responsibilities for each quality validation entry.');
+                }
+                $qualityAssignments[] = ['name' => $name, 'responsibilities' => $responsibilities];
+            }
+        } catch (DomainException $ex) {
+            setAlert('danger', $ex->getMessage());
+            redirect('order.php?id=' . $orderId . '#step-quality');
+        }
     }
 
     // Will this save finish the last open step? Then the finished product goes into stock,
@@ -800,6 +825,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $currentStepLock = $pdo->prepare('SELECT status FROM manufacturing_order_steps WHERE id = ? FOR UPDATE');
         $currentStepLock->execute([$stepRow['id']]);
         if ($currentStepLock->fetchColumn() === 'completed') throw new RuntimeException('This step is already completed.');
+
+        if ($qualityAssignments !== null) {
+            $pdo->prepare('UPDATE manufacturing_order_steps SET quality_assignments_json = ? WHERE id = ?')
+                ->execute([json_encode($qualityAssignments, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $stepRow['id']]);
+        }
 
         if ($action !== 'regenerate' && $stepKey === 'sourcing' && $statusToSave === 'completed') {
             manufacturing_deduct_sourcing_stock($pdo, $orderId);
@@ -1470,7 +1500,7 @@ $wasteStmt->execute([$orderId]); $wasteRows = $wasteStmt->fetchAll(PDO::FETCH_AS
                                                    SELECT SUM(ip.quantity)
                                                    FROM inventory_products ip
                                                    JOIN inventories inv ON inv.id = ip.inventory_id
-                                                   WHERE ip.product_id = msc.product_id AND inv.location_id = ? AND inv.is_active = 1 AND inv.system_key IS NULL AND " . getInventoryChannelScopeSql('inv') . "
+                                                   WHERE ip.product_id = msc.product_id AND inv.location_id = ? AND inv.is_active = 1 AND inv.system_key IS NULL AND " . getInventoryScopeSql('inv') . "
                                                ), 0) AS available_qty
                                         FROM manufacturing_sourcing_components msc
                                         LEFT JOIN products p ON p.id = msc.product_id
@@ -1717,8 +1747,8 @@ $wasteStmt->execute([$orderId]); $wasteRows = $wasteStmt->fetchAll(PDO::FETCH_AS
                                             <div class="row g-2 mt-2">
                                                 <?php foreach ($prepImages as $prepImage): ?>
                                                     <div class="col-6 col-md-3">
-                                                        <a href="../../<?= htmlspecialchars($prepImage['file_path']); ?>" target="_blank" class="d-block border rounded p-1 bg-light">
-                                                            <img src="../../<?= htmlspecialchars($prepImage['file_path']); ?>" class="img-fluid rounded" alt="Preparation image">
+                                                        <a href="order_image.php?id=<?= (int)$orderId ?>&amp;step=preparation&amp;image=<?= hash('sha256', $prepImage['file_path']) ?>" target="_blank" class="d-block border rounded p-1 bg-light">
+                                                            <img src="order_image.php?id=<?= (int)$orderId ?>&amp;step=preparation&amp;image=<?= hash('sha256', $prepImage['file_path']) ?>" class="img-fluid rounded" alt="Preparation image">
                                                         </a>
                                                         <small class="text-muted d-block text-truncate mt-1"><?= htmlspecialchars($prepImage['original_name'] ?: basename($prepImage['file_path'])); ?></small>
                                                     </div>
@@ -1784,6 +1814,51 @@ $wasteStmt->execute([$orderId]); $wasteRows = $wasteStmt->fetchAll(PDO::FETCH_AS
                                 <?php endif; ?>
 
                                 <?php if ($stepRow['step_key'] === 'quality'): ?>
+                                    <?php
+                                    $qualityAssignments = manufacturing_get_quality_assignments($stepRow);
+                                    if (!$qualityAssignments && !$isStepLocked) {
+                                        $qualityAssignments[] = ['name' => '', 'responsibilities' => ''];
+                                    }
+                                    ?>
+                                    <div class="border rounded p-3 mb-4" id="qualityAssignments">
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                            <h6 class="mb-0">Quality Validation Responsibilities</h6>
+                                            <?php if (!$isStepLocked): ?>
+                                                <button type="button" class="btn btn-sm btn-outline-primary" data-add-assignment>
+                                                    <i class="fas fa-plus me-1" aria-hidden="true"></i> Add person
+                                                </button>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="vstack gap-3" data-assignment-rows>
+                                            <?php foreach ($qualityAssignments as $index => $assignment): ?>
+                                                <div class="row g-2 align-items-start" data-assignment-row>
+                                                    <div class="col-md-4">
+                                                        <label class="d-block">
+                                                            <span class="form-label d-block mb-1">Name</span>
+                                                            <input class="form-control form-control-sm" type="text" dir="auto"
+                                                                   name="quality_assignments[<?= $index; ?>][name]" value="<?= htmlspecialchars($assignment['name']); ?>">
+                                                        </label>
+                                                    </div>
+                                                    <div class="col">
+                                                        <label class="d-block">
+                                                            <span class="form-label d-block mb-1">Responsibilities</span>
+                                                            <textarea class="form-control form-control-sm" rows="2" dir="auto"
+                                                                      name="quality_assignments[<?= $index; ?>][responsibilities]"><?= htmlspecialchars($assignment['responsibilities']); ?></textarea>
+                                                        </label>
+                                                    </div>
+                                                    <?php if (!$isStepLocked): ?>
+                                                        <div class="col-auto align-self-center">
+                                                            <button type="button" class="btn btn-sm btn-outline-danger" data-remove-assignment>Remove</button>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                </div>
+                                            <?php endforeach; ?>
+                                        </div>
+                                        <?php if ($isStepLocked && !$qualityAssignments): ?>
+                                            <p class="text-muted small mb-0">No responsibilities recorded.</p>
+                                        <?php endif; ?>
+                                        <input type="hidden" name="quality_assignments_present" value="1">
+                                    </div>
                                     <!-- Quality Validation Checklist -->
                                     <?php
                                     $qualityStmt = $conn->prepare("
@@ -2047,8 +2122,8 @@ $wasteStmt->execute([$orderId]); $wasteRows = $wasteStmt->fetchAll(PDO::FETCH_AS
                                             <div class="row g-2 mt-2">
                                                 <?php foreach ($packImages as $packImage): ?>
                                                     <div class="col-6 col-md-3">
-                                                        <a href="../../<?= htmlspecialchars($packImage['file_path']); ?>" target="_blank" class="d-block border rounded p-1 bg-light">
-                                                            <img src="../../<?= htmlspecialchars($packImage['file_path']); ?>" class="img-fluid rounded" alt="Packaging image">
+                                                        <a href="order_image.php?id=<?= (int)$orderId ?>&amp;step=packaging&amp;image=<?= hash('sha256', $packImage['file_path']) ?>" target="_blank" class="d-block border rounded p-1 bg-light">
+                                                            <img src="order_image.php?id=<?= (int)$orderId ?>&amp;step=packaging&amp;image=<?= hash('sha256', $packImage['file_path']) ?>" class="img-fluid rounded" alt="Packaging image">
                                                         </a>
                                                         <small class="text-muted d-block text-truncate mt-1"><?= htmlspecialchars($packImage['original_name'] ?: basename($packImage['file_path'])); ?></small>
                                                     </div>
@@ -2167,8 +2242,8 @@ $wasteStmt->execute([$orderId]); $wasteRows = $wasteStmt->fetchAll(PDO::FETCH_AS
                                                                             <div class="d-flex flex-wrap justify-content-center gap-2 mt-2">
                                                                                 <?php foreach ($itemPhotos as $photo): ?>
                                                                                     <div class="text-center">
-                                                                                        <a href="../../<?= htmlspecialchars($photo['path']); ?>" target="_blank">
-                                                                                            <img src="../../<?= htmlspecialchars($photo['path']); ?>" class="img-thumbnail" style="max-height: 80px;">
+                                                                                        <a href="order_image.php?id=<?= (int)$orderId ?>&amp;step=dispatch&amp;image=<?= hash('sha256', $photo['path']) ?>" target="_blank">
+                                                                                            <img src="order_image.php?id=<?= (int)$orderId ?>&amp;step=dispatch&amp;image=<?= hash('sha256', $photo['path']) ?>" class="img-thumbnail" style="max-height: 80px;">
                                                                                         </a>
                                                                                         <div class="form-check d-flex justify-content-center mt-1">
                                                                                             <input class="form-check-input" type="checkbox"
@@ -2316,7 +2391,7 @@ $wasteStmt->execute([$orderId]); $wasteRows = $wasteStmt->fetchAll(PDO::FETCH_AS
                                                 <?php if (!empty($deliveryInfo['photo_path'])): ?>
                                                     <div class="mt-2">
                                                         <small class="text-muted">Existing photo:</small>
-                                                        <a href="<?= htmlspecialchars($deliveryInfo['photo_path']); ?>" target="_blank" class="btn btn-sm btn-outline-primary ms-2">
+                                                        <a href="order_image.php?id=<?= (int)$orderId ?>&amp;step=delivering&amp;image=<?= hash('sha256', $deliveryInfo['photo_path']) ?>" target="_blank" class="btn btn-sm btn-outline-primary ms-2">
                                                             <i class="fas fa-image"></i> View Photo
                                                         </a>
                                                     </div>
@@ -2469,6 +2544,44 @@ $wasteStmt->execute([$orderId]); $wasteRows = $wasteStmt->fetchAll(PDO::FETCH_AS
     }
     openLinkedManufacturingStep();
     window.addEventListener('hashchange', openLinkedManufacturingStep);
+
+    const qualityAssignments = document.getElementById('qualityAssignments');
+    const addAssignment = qualityAssignments?.querySelector('[data-add-assignment]');
+    if (addAssignment) {
+        const rows = qualityAssignments.querySelector('[data-assignment-rows]');
+        const blankRow = rows.firstElementChild.cloneNode(true);
+        let nextIndex = rows.children.length;
+        addAssignment.addEventListener('click', () => {
+            const row = blankRow.cloneNode(true);
+            for (const field of row.querySelectorAll('input, textarea')) {
+                field.name = field.name.replace('[0]', '[' + nextIndex + ']');
+                field.value = '';
+            }
+            nextIndex++;
+            rows.append(row);
+            row.querySelector('input').focus();
+        });
+        rows.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-remove-assignment]');
+            if (!button) return;
+            button.closest('[data-assignment-row]').remove();
+            addAssignment.focus();
+        });
+        qualityAssignments.closest('form').addEventListener('submit', (event) => {
+            for (const row of rows.children) {
+                const name = row.querySelector('input');
+                const responsibilities = row.querySelector('textarea');
+                if (Boolean(name.value.trim()) === Boolean(responsibilities.value.trim())) continue;
+                const missing = name.value.trim() ? responsibilities : name;
+                event.preventDefault();
+                missing.setCustomValidity('Enter both Name and Responsibilities.');
+                missing.reportValidity();
+                missing.setCustomValidity('');
+                break;
+            }
+        });
+    }
+
     const toggleManufacturingSteps = document.getElementById('toggleManufacturingSteps');
     if (toggleManufacturingSteps) {
         toggleManufacturingSteps.addEventListener('click', function () {

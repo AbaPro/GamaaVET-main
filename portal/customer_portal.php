@@ -733,10 +733,10 @@ function portalPackagingReadiness(PDO $pdo, int $customerId, array $finalProduct
 }
 
 $packagingReadiness = portalPackagingReadiness($pdo, $customerId, $orderableProducts);
-$readyProductsCount = count(array_filter(
-    $packagingReadiness,
-    static fn(array $r): bool => ($r['ready'] ?? 0) > 0
-));
+$readyProducts = array_filter(
+    $orderableProducts,
+    static fn(array $product): bool => ($packagingReadiness[(int)$product['id']]['ready'] ?? 0) > 0
+);
 
 $balanceStmt = $pdo->prepare("
     SELECT SUM(total_amount - paid_amount) AS due
@@ -840,6 +840,7 @@ if (!empty($orders)) {
   <title>بوابة العميل - <?= htmlspecialchars($customer['name']) ?></title>
   <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/mobile-tables.css">
   <script src="<?= BASE_URL ?>assets/js/mobile-tables.js" defer></script>
+  <script src="<?= BASE_URL ?>assets/js/date-table-sort.js" defer></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1224,7 +1225,7 @@ if (!empty($orders)) {
               <article
                 class="portal-order rounded-2xl border border-slate-200 bg-white overflow-hidden dark:border-slate-800 dark:bg-slate-950"
                 data-status="<?= htmlspecialchars($order['status'], ENT_QUOTES, 'UTF-8'); ?>"
-                data-date="<?= htmlspecialchars($order['order_date'], ENT_QUOTES, 'UTF-8'); ?>"
+                data-date="<?= dateSortValue($order['order_date']); ?>"
                 data-total="<?= htmlspecialchars((string)(float)$order['total_amount'], ENT_QUOTES, 'UTF-8'); ?>"
                 data-due="<?= htmlspecialchars((string)$orderDue, ENT_QUOTES, 'UTF-8'); ?>"
                 data-search="<?= htmlspecialchars($orderSearchText, ENT_QUOTES, 'UTF-8'); ?>"
@@ -1420,7 +1421,7 @@ if (!empty($orders)) {
               <table class="min-w-full divide-y divide-slate-100 text-sm dark:divide-slate-800">
                 <thead class="bg-slate-50 text-slate-600 dark:bg-slate-950 dark:text-slate-300">
                   <tr>
-                    <th class="px-4 py-3 text-right font-bold">التاريخ</th>
+                    <th class="px-4 py-3 text-right font-bold" data-date-sort aria-sort="descending">التاريخ</th>
                     <th class="px-4 py-3 text-right font-bold">النوع</th>
                     <th class="px-4 py-3 text-right font-bold">المبلغ</th>
                     <th class="px-4 py-3 text-right font-bold">الملاحظات</th>
@@ -1429,7 +1430,7 @@ if (!empty($orders)) {
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                   <?php foreach ($walletMoves as $move): ?>
                     <tr class="hover:bg-slate-50 dark:hover:bg-slate-950/60 transition">
-                      <td class="px-4 py-3"><?= date('Y-m-d', strtotime($move['transaction_date'])); ?></td>
+                      <td class="px-4 py-3" data-order="<?= dateSortValue($move['transaction_date']) ?>"><?= date('Y-m-d', strtotime($move['transaction_date'])); ?></td>
                       <?php
                         $typeLabel = $walletTypeLabels[$move['type']] ?? $move['type'];
                         $typeBadge = $walletTypeBadges[$move['type']] ?? 'bg-slate-100 text-slate-700';
@@ -1471,9 +1472,18 @@ if (!empty($orders)) {
             <div class="mb-5 rounded-2xl border border-emerald-100 bg-emerald-50 p-4 dark:border-emerald-900/40 dark:bg-emerald-900/20">
               <div class="text-xs font-bold text-emerald-700 dark:text-emerald-200">منتجات جاهزة للتصنيع</div>
               <div class="mt-1 text-2xl font-extrabold text-emerald-800 dark:text-emerald-100">
-                <?= number_format($readyProductsCount); ?>
+                <?= number_format(count($readyProducts)); ?>
                 <span class="text-sm font-bold text-emerald-600 dark:text-emerald-300">/ <?= number_format(count($orderableProducts)); ?></span>
               </div>
+              <?php if ($readyProducts): ?>
+                <ul class="mt-2 flex flex-wrap gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-100">
+                  <?php foreach ($readyProducts as $product): ?>
+                    <li class="max-w-full break-words rounded-lg bg-emerald-100 px-2 py-1 dark:bg-emerald-900/40">
+                      <bdi><?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8'); ?></bdi>
+                    </li>
+                  <?php endforeach; ?>
+                </ul>
+              <?php endif; ?>
             </div>
             <p class="-mt-2 mb-5 text-xs text-slate-400">عمود "جاهز للتصنيع" يوضح عدد الوحدات الممكن تعبئتها لكل منتج على حدة من مواد التعبئة المتوفرة حالياً. المنتجات التي تشترك في نفس مواد التعبئة تتقاسم نفس الكمية.</p>
           <?php endif; ?>
@@ -1686,7 +1696,7 @@ if (!empty($orders)) {
 
       rows.sort((a, b) => {
         if (sortBy === 'date-asc' || sortBy === 'date-desc') {
-          const diff = new Date(a.dataset.date || 0) - new Date(b.dataset.date || 0);
+          const diff = Number(a.dataset.date) - Number(b.dataset.date);
           return sortBy === 'date-asc' ? diff : -diff;
         }
 

@@ -181,10 +181,10 @@ require_once '../../includes/header.php';
     <div class="card-header bg-white py-3"><h5 class="mb-0"><i class="fas fa-scale-balanced me-2"></i>Balance Settlement History</h5></div>
     <div class="card-body"><div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
-            <thead class="table-light"><tr><th>Date</th><th class="text-end">Previous</th><th class="text-end">New</th><th class="text-end">Change</th><th>Reason</th><th>Settled By</th><th>Actions</th></tr></thead>
+            <thead class="table-light"><tr><th data-date-sort>Date</th><th class="text-end">Previous</th><th class="text-end">New</th><th class="text-end">Change</th><th>Reason</th><th>Settled By</th><th>Actions</th></tr></thead>
             <tbody><?php foreach ($balanceAdjustments as $adjustment): $change = (float)$adjustment['new_balance'] - (float)$adjustment['previous_balance']; ?>
                 <tr>
-                    <td><?= date('M d, Y', strtotime($adjustment['transaction_date'])); ?></td>
+                    <td data-order="<?= dateSortValue($adjustment['transaction_date']) ?>"><?= date('M d, Y', strtotime($adjustment['transaction_date'])); ?></td>
                     <td class="text-end"><?= number_format((float)$adjustment['previous_balance'], 2); ?></td>
                     <td class="text-end fw-semibold"><?= number_format((float)$adjustment['new_balance'], 2); ?></td>
                     <td class="text-end <?= $change < 0 ? 'text-danger' : 'text-success'; ?>"><?= ($change > 0 ? '+' : '') . number_format($change, 2); ?></td>
@@ -214,7 +214,7 @@ require_once '../../includes/header.php';
                     <?php if ($transfers): ?>
                         <?php foreach ($transfers as $transfer): ?>
                             <tr>
-                                <td data-order="<?= (int)strtotime($transfer['transaction_date']); ?>"><?= date('M d, Y', strtotime($transfer['transaction_date'])); ?></td>
+                                <td data-order="<?= dateSortValue($transfer['transaction_date']); ?>"><?= date('M d, Y', strtotime($transfer['transaction_date'])); ?></td>
                                 <td><a href="<?= isset($transfer['po_payment_id']) ? '../purchases/po_details.php?id=' . (int)$transfer['purchase_order_id'] : 'transfer_details.php?id=' . (int)$transfer['id']; ?>" class="fw-semibold"><?= e($transfer['transfer_reference']); ?></a></td>
                                 <td><span class="badge bg-<?= $statusColors[$transfer['status']] ?? 'secondary'; ?>"><?= e(ucfirst($transfer['status'])); ?></span></td>
                                 <td>

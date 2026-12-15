@@ -197,7 +197,7 @@ $dateRangeError = $filters['date_from'] !== ''
     && $filters['date_from'] > $filters['date_to'];
 
 $customerScope = getCustomerChannelScopeSql('c', 'f');
-$inventoryScope = getInventoryChannelScopeSql('i');
+$inventoryScope = getInventoryScopeSql('i');
 
 $definitions = [
     'sales_overview' => [
@@ -1023,8 +1023,8 @@ require_once '../../includes/header.php';
         </div>
         <div class="btn-group" role="group" aria-label="Report exports">
             <a class="btn btn-outline-secondary" href="index.php"><i class="fas fa-arrow-left me-1"></i>Back</a>
-            <a class="btn btn-outline-primary" href="?<?= htmlspecialchars(http_build_query(array_merge($_GET, ['key' => $requestedKey, 'format' => 'csv']))) ?>">CSV</a>
-            <a class="btn btn-outline-primary" href="?<?= htmlspecialchars(http_build_query(array_merge($_GET, ['key' => $requestedKey, 'format' => 'pdf']))) ?>">PDF</a>
+            <a class="btn btn-outline-primary" data-full-export-for="analysisReportTable" href="?<?= htmlspecialchars(http_build_query(array_merge($_GET, ['key' => $requestedKey, 'format' => 'csv']))) ?>">Full Report CSV</a>
+            <a class="btn btn-outline-primary" data-full-export-for="analysisReportTable" href="?<?= htmlspecialchars(http_build_query(array_merge($_GET, ['key' => $requestedKey, 'format' => 'pdf']))) ?>">Full Report PDF</a>
         </div>
     </div>
 
@@ -1149,7 +1149,7 @@ require_once '../../includes/header.php';
                 </div>
             <?php else: ?>
                 <div class="table-responsive">
-                    <table class="table js-datatable table-striped table-hover align-middle mb-0">
+                    <table id="analysisReportTable" class="table js-datatable table-striped table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
                                 <?php foreach ($visibleColumns as $column): ?>
@@ -1161,7 +1161,7 @@ require_once '../../includes/header.php';
                             <?php foreach ($rows as $row): ?>
                                 <tr>
                                     <?php foreach ($visibleColumns as $column): ?>
-                                        <td><?= analysisFormatCell($column, $row) ?></td>
+                                        <td<?php if ($column['format'] === 'date'): ?> data-order="<?= dateSortValue($row[$column['key']] ?? null) ?>"<?php endif; ?>><?= analysisFormatCell($column, $row) ?></td>
                                     <?php endforeach; ?>
                                 </tr>
                             <?php endforeach; ?>

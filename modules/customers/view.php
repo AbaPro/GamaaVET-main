@@ -127,7 +127,7 @@ $customer_products_sql = "SELECT p.id, p.name, p.sku, p.type,
                                  l.name as location_name, 
                                  ip.quantity $customerProductPriceSelect
                           FROM products p
-                          LEFT JOIN inventory_products ip ON p.id = ip.product_id AND EXISTS (SELECT 1 FROM inventories scoped_inventory WHERE scoped_inventory.id = ip.inventory_id AND " . getInventoryChannelScopeSql('scoped_inventory') . ")
+                          LEFT JOIN inventory_products ip ON p.id = ip.product_id AND EXISTS (SELECT 1 FROM inventories scoped_inventory WHERE scoped_inventory.id = ip.inventory_id AND " . getInventoryScopeSql('scoped_inventory') . ")
                           LEFT JOIN inventories i ON ip.inventory_id = i.id
                           LEFT JOIN locations l ON i.location_id = l.id
                           WHERE p.customer_id = ?" . ((isSalesPersonUser() || ($_SESSION['login_region'] ?? 'factory') !== 'factory') ? " AND p.type = 'final'" : "") . "
@@ -347,7 +347,7 @@ if (($_SESSION['login_region'] ?? 'factory') === 'factory') {
                                 ?>
                                     <tr data-export-lines="<?= htmlspecialchars(json_encode($exportLines, JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES, 'UTF-8') ?>">
                                         <td><?php echo e($exportOrderId); ?></td>
-                                        <td><?php echo date('M d, Y', strtotime($order['order_date'])); ?></td>
+                                        <td data-order="<?= dateSortValue($order['order_date']) ?>"><?php echo date('M d, Y', strtotime($order['order_date'])); ?></td>
                                         <td><?php echo number_format($order['total_quantity'] ?? 0); ?></td>
                                         <?php if ($canViewOrderPrices): ?>
                                         <td><?php echo number_format($order['total_amount'], 2); ?></td>

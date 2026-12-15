@@ -58,12 +58,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete'])) {
 
 // Fetch inventories belonging to the currently selected login channel.
 $login_region = $_SESSION['login_region'] ?? 'factory';
-$inventoryScope = getInventoryChannelScopeSql('i');
+$inventoryScope = getInventoryScopeSql('i');
 $locations = [];
 $filterLocations = [];
 $locationRows = $pdo->query("SELECT DISTINCT l.id, l.name, l.address FROM locations l JOIN inventories i ON i.location_id = l.id WHERE $inventoryScope ORDER BY l.name");
 foreach ($locationRows->fetchAll(PDO::FETCH_ASSOC) as $loc) $filterLocations[$loc['id']] = $loc;
-foreach ($pdo->query('SELECT id, name, address FROM locations l WHERE ' . getLocationChannelScopeSql('l') . ' ORDER BY name')->fetchAll(PDO::FETCH_ASSOC) as $loc) $locations[$loc['id']] = $loc;
+foreach ($pdo->query('SELECT id, name, address FROM locations l WHERE ' . getLocationScopeSql('l') . ' ORDER BY name')->fetchAll(PDO::FETCH_ASSOC) as $loc) $locations[$loc['id']] = $loc;
 $locationFilter = $_GET['location_id'] ?? '';
 if (!is_string($locationFilter) || ($locationFilter !== '' && $locationFilter !== 'shared' && (!ctype_digit($locationFilter) || !isset($filterLocations[(int)$locationFilter])))) {
     http_response_code(400); exit('Invalid location filter.');
@@ -106,9 +106,11 @@ require_once '../../includes/header.php';
         <a href="transfers_list.php" class="btn btn-outline-success">
             <i class="fas fa-list"></i> Manage Transfers
         </a>
-        <a href="../locations/" class="btn btn-info">
-            <i class="fas fa-map-marker-alt"></i> Manage Locations
-        </a>
+        <?php if (hasPermission('locations.view')): ?>
+            <a href="../locations/" class="btn btn-info">
+                <i class="fas fa-map-marker-alt"></i> Locations
+            </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -116,7 +118,7 @@ require_once '../../includes/header.php';
 <label for="inventoryLocation">Location</label>
 <select id="inventoryLocation" name="location_id" class="form-select w-auto">
 <option value="">All locations</option>
-<option value="shared" <?= $locationFilter === 'shared' ? 'selected' : ''; ?>>Unassigned / shared</option>
+<?php if (isAdminUser()): ?><option value="shared" <?= $locationFilter === 'shared' ? 'selected' : ''; ?>>Unassigned</option><?php endif; ?>
 <?php foreach ($filterLocations as $loc): ?>
 <option value="<?= (int)$loc['id']; ?>" <?= (string)$locationFilter === (string)$loc['id'] ? 'selected' : ''; ?>><?= htmlspecialchars($loc['name']); ?></option>
 <?php endforeach; ?>

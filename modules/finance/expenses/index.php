@@ -366,7 +366,7 @@ $currency_symbols = ['EGP' => 'ج.م', 'USD' => '$', 'EUR' => '€', 'SAR' => '�
                             ];
                             ?>
                             <tr>
-                                <td><?= date('M j, Y', strtotime($exp['expense_date'])) ?></td>
+                                <td data-order="<?= dateSortValue($exp['expense_date']) ?>"><?= date('M j, Y', strtotime($exp['expense_date'])) ?></td>
                                 <td>
                                     <strong><?= htmlspecialchars($exp['name']) ?></strong>
                                     <?php if ($exp['vendor_name']): ?>
@@ -383,7 +383,7 @@ $currency_symbols = ['EGP' => 'ج.م', 'USD' => '$', 'EUR' => '€', 'SAR' => '�
                                 <td class="<?= $balance > 0 ? 'text-danger fw-bold' : 'text-muted' ?>">
                                     <?= $sym ?> <?= number_format($balance, 2) ?>
                                 </td>
-                                <td class="small text-muted">
+                                <td class="small text-muted" data-order="<?= dateSortValue($exp['last_payment_date']) ?>">
                                     <?= $exp['last_payment_date'] ? date('M j, Y', strtotime($exp['last_payment_date'])) : '—' ?>
                                 </td>
                                 <td>

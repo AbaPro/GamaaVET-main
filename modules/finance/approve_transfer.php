@@ -3,7 +3,7 @@ require_once '../../includes/auth.php';
 require_once '../../includes/functions.php';
 require_once 'transfer_helpers.php';
 
-if (!hasPermission('finance.transfers.approve')) {
+if (!canAcceptFinanceTransfers()) {
     setAlert('danger', 'You do not have permission to approve finance transfers.');
     redirect('transfers.php');
 }

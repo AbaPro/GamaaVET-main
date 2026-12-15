@@ -66,7 +66,8 @@ if (isset($_GET['ticket']) && is_numeric($_GET['ticket']) && hasPermission('tick
         if (!$assignRoleId) {
             $assignRoleId = $conn->query("SELECT id FROM roles WHERE slug='admin'")->fetch_assoc()['id'] ?? null;
         }
-        createTicket($nid, $n['title'], $n['message'], 'high', $assignRoleId, null);
+        $description = $n['type'] === 'low_stock' ? 'Review current stock for the assigned locations.' : $n['message'];
+        createTicket($nid, $n['title'], $description, 'high', $assignRoleId, null);
         // Mark the source notification as read automatically
         $ms = $conn->prepare("UPDATE notifications SET is_read = 1 WHERE id = ?");
         $ms->bind_param('i', $nid);
@@ -87,8 +88,46 @@ if ($roleSlug === 'admin') {
 $result->execute();
 $notifications = $result->get_result()->fetch_all(MYSQLI_ASSOC);
 $result->close();
-if (($_SESSION['login_region'] ?? 'factory') !== 'factory' || userHasRestrictedFinanceAccess()) {
-    $notifications = array_values(array_filter($notifications, 'isNotificationVisibleInCurrentChannel'));
+$notifications = array_values(array_filter($notifications, 'isNotificationVisibleInCurrentChannel'));
+foreach ($notifications as &$notification) {
+    if ($notification['type'] === 'low_stock') {
+        $notification['message'] = 'See current stock for your locations.';
+        $notification['severity'] = 'warning';
+    }
+}
+unset($notification);
+
+$unreadIds = [];
+foreach ($notifications as $notification) {
+    if ((int)$notification['is_read'] === 0) {
+        $unreadIds[] = (int)$notification['id'];
+    }
+}
+
+$_SESSION['notifications_mark_all_token'] ??= bin2hex(random_bytes(32));
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mark_all_read'])) {
+    $token = $_POST['csrf_token'] ?? '';
+    if (!is_string($token) || !hash_equals($_SESSION['notifications_mark_all_token'], $token)) {
+        setAlert('danger', 'Invalid request. Please try again.');
+        redirect($returnUrl);
+    }
+
+    if ($unreadIds) {
+        $ids = implode(',', $unreadIds);
+        try {
+            $updated = $conn->query("UPDATE notifications SET is_read = 1 WHERE id IN ($ids) AND (is_read = 0 OR is_read IS NULL)");
+        } catch (mysqli_sql_exception $exception) {
+            error_log($exception->getMessage());
+            $updated = false;
+        }
+        if (!$updated) {
+            setAlert('danger', 'Could not mark notifications as read. Please try again.');
+            redirect($returnUrl);
+        }
+    }
+
+    setAlert('success', 'All notifications marked as read.');
+    redirect($returnUrl);
 }
 
 // Build choices only from notifications this user is authorized to see.
@@ -120,10 +159,16 @@ $page_title = 'Notifications';
 require_once '../../includes/header.php';
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h2>Notifications</h2>
-  <a href="../../dashboard.php" class="btn btn-secondary">Back</a>
- </div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <h2 class="mb-0">Notifications</h2>
+  <div class="d-flex flex-wrap gap-2">
+    <form method="post" action="<?= htmlspecialchars($returnUrl); ?>">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['notifications_mark_all_token']); ?>">
+      <button type="submit" name="mark_all_read" value="1" class="btn btn-outline-primary" <?= $unreadIds ? '' : 'disabled'; ?>>Mark all as read</button>
+    </form>
+    <a href="../../dashboard.php" class="btn btn-secondary">Back</a>
+  </div>
+</div>
 
 <form method="get" class="card card-body mb-3">
   <div class="row g-3 align-items-end">
@@ -187,16 +232,19 @@ require_once '../../includes/header.php';
           <?php
             // Prepare checker for existing open ticket for product notifications
             $productTicketChk = $conn->prepare("SELECT COUNT(*) AS c FROM tickets t JOIN notifications n2 ON n2.id = t.notification_id WHERE n2.entity_type='product' AND n2.entity_id = ? AND t.status IN ('open','in_progress')");
-            // Live re-check for stale low_stock alerts: current total stock vs. min level, as of page render.
-            $stockChk = $conn->prepare("SELECT p.min_stock_level, COALESCE(SUM(ip.quantity),0) AS qty FROM products p LEFT JOIN inventory_products ip ON ip.product_id = p.id WHERE p.id = ? GROUP BY p.id, p.min_stock_level");
+            $stockScope = getInventoryScopeSql('i');
+            $stockChk = $conn->prepare("SELECT p.min_stock_level, COALESCE(SUM(ip.quantity),0) AS qty FROM products p
+                LEFT JOIN inventory_products ip ON ip.product_id = p.id AND EXISTS (
+                    SELECT 1 FROM inventories i WHERE i.id = ip.inventory_id AND $stockScope
+                ) WHERE p.id = ? GROUP BY p.id, p.min_stock_level");
           ?>
           <?php foreach ($notifications as $n): ?>
             <tr class="<?= (int)$n['is_read']===1 ? '' : 'table-warning' ?>">
-              <td><?= formatDateTime($n['created_at']) ?></td>
+              <td data-order="<?= dateSortValue($n['created_at']) ?>"><?= formatDateTime($n['created_at']) ?></td>
               <td><span class="badge bg-info text-dark"><?= htmlspecialchars($n['type']) ?></span></td>
               <td><?= htmlspecialchars($n['title']) ?></td>
               <td class="small text-muted" style="max-width:420px;">
-                <?= htmlspecialchars($n['message'] ?? '') ?>
+                <?= e($n['message'] ?? '') ?>
               </td>
               <td>
                 <?php $sev = $n['severity'] ?? 'warning'; ?>

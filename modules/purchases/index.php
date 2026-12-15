@@ -140,7 +140,7 @@ $canViewPODetails = hasPermission('purchases.view');
                         <tr>
 	                            <td>PO-<?= $po['id'] ?></td>
 	                            <td><?= htmlspecialchars($po['vendor_name']) ?></td>
-	                            <td><?= date('M d, Y', strtotime($po['order_date'])) ?></td>
+	                            <td data-order="<?= dateSortValue($po['order_date']) ?>"><?= date('M d, Y', strtotime($po['order_date'])) ?></td>
                                 <?php if ($canViewPrices): ?>
 	                            <td><?= number_format($po['total_amount'], 2) ?></td>
                                 <?php endif; ?>

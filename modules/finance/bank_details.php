@@ -171,7 +171,7 @@ require_once '../../includes/header.php';
                     <?php if ($visibleTransactions): ?>
                         <?php foreach ($visibleTransactions as $transaction): ?>
                             <tr>
-                                <td data-order="<?= e(strtotime($transaction['transaction_date'])); ?>">
+                                <td data-order="<?= dateSortValue($transaction['transaction_date']); ?>">
                                     <?= date('M d, Y', strtotime($transaction['transaction_date'])); ?>
                                 </td>
                                 <td>
