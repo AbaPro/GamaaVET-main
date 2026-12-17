@@ -1,4 +1,7 @@
 RewriteEngine On
+# Keep a PDF extension in the download URL while authorizing each request in PHP.
+RewriteRule ^modules/sales/(invoice|statement)/([1-9][0-9]*)\.pdf$ modules/sales/generate_invoice.php?id=$2&view=$1&download=1 [END]
+
 # Sensitive uploads must pass PHP authorization; old/copied static links are denied.
 RewriteRule ^assets/uploads/manufacturing/formula_samples(?:/|$) - [F,NC,L]
 RewriteRule ^assets/uploads/manufacturing/.*\.(pdf|xlsx?|xlsm)$ - [F,NC,L]

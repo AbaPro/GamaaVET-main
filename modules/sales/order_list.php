@@ -288,7 +288,7 @@ $canPrintInvoice = hasPermission('sales.orders.print_invoice');
                                             <a href="create_order.php?id=<?= $order['id'] ?>" class="btn btn-sm btn-warning">Edit</a>
                                         <?php endif; ?>
                                         <?php if ($canPrintInvoice): ?>
-                                            <a href="generate_invoice.php?id=<?= $order['id'] ?>" class="btn btn-sm btn-secondary" target="_blank">Invoice</a>
+                                            <a href="invoice/<?= (int)$order['id'] ?>.pdf" class="btn btn-sm btn-secondary">Invoice PDF</a>
                                         <?php endif; ?>
                                         <?php if ($canDeleteOrders): ?>
                                             <button type="button" class="btn btn-sm btn-danger js-delete-order" data-id="<?= $order['id'] ?>" data-number="<?= htmlspecialchars($order['internal_id']) ?>">Request Deletion</button>

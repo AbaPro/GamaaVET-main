@@ -345,10 +345,10 @@ require_once '../../includes/header.php';
                     <a href="create_order.php?id=<?= (int)$order_id ?>" class="btn btn-sm btn-warning ms-2"><i class="fas fa-edit"></i> Edit Order</a>
                 <?php endif; ?>
                 <?php if ($canPrintInvoice): ?>
-                    <a href="generate_invoice.php?id=<?= $order_id ?>" class="btn btn-sm btn-primary ms-2" target="_blank">Print Invoice</a>
+                    <a href="invoice/<?= (int)$order_id ?>.pdf" class="btn btn-sm btn-primary ms-2">Download Invoice PDF</a>
                 <?php endif; ?>
                 <?php if ($canPrintStatement): ?>
-                    <a href="generate_invoice.php?id=<?= $order_id ?>&view=statement" class="btn btn-sm btn-outline-primary ms-2" target="_blank">بيان</a>
+                    <a href="statement/<?= (int)$order_id ?>.pdf" class="btn btn-sm btn-outline-primary ms-2">تنزيل البيان PDF</a>
                 <?php endif; ?>
                 <?php if ($canViewPricingSummary): ?>
                     <button type="button" class="btn btn-sm btn-outline-success ms-2"
