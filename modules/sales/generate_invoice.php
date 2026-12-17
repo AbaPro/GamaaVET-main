@@ -76,6 +76,22 @@ $discountBasisMap = [
 $discountBasisLabel = $discountBasisMap[$order['discount_basis']] ?? ucwords(str_replace('-', ' ', $order['discount_basis']));
 $shippingLabel = $order['shipping_cost_type'] === 'manual' ? 'Manual' : 'No Shipping';
 $freeSampleCount = (int)$order['free_sample_count'];
+$hasDiscountSection = (float)$order['discount_amount'] > 0
+    || (float)$order['discount_percentage'] > 0
+    || (int)$order['discount_product_count'] > 0
+    || $freeSampleCount > 0;
+$balance = $order['total_amount'] - $order['paid_amount'];
+$contactLine = $order['contact_name'] ?? '';
+if ($canViewInvoiceContactPhone && !empty($order['contact_phone'])) {
+    $contactLine .= ' (' . $order['contact_phone'] . ')';
+}
+
+if (($_GET['format'] ?? '') === 'print') {
+    header('Content-Type: text/html; charset=UTF-8');
+    header('Cache-Control: private, no-store');
+    require __DIR__ . '/order_print_template.php';
+    exit;
+}
 
 // Clean output buffer and suppress warnings before PDF generation
 if (ob_get_length()) ob_clean();
@@ -193,10 +209,6 @@ $pdf->Cell(0, 5, $order['customer_name'], 0, 1);
 $pdf->Cell(50, 5, 'Address:', 0, 0);
 $pdf->MultiCell(0, 5, $order['address'] ?? '', 0, 1);
 $pdf->Cell(50, 5, 'Contact:', 0, 0);
-$contactLine = $order['contact_name'];
-if ($canViewInvoiceContactPhone && !empty($order['contact_phone'])) {
-    $contactLine .= ' (' . $order['contact_phone'] . ')';
-}
 $pdf->Cell(0, 5, $contactLine, 0, 1);
 $pdf->Ln(5);
 
@@ -217,11 +229,6 @@ foreach ($items as $index => $item) {
 }
 $table .= '</tbody></table>';
 $pdf->writeHTML($table, true, false, true, false, '');
-
-$hasDiscountSection = (float)$order['discount_amount'] > 0
-    || (float)$order['discount_percentage'] > 0
-    || (int)$order['discount_product_count'] > 0
-    || $freeSampleCount > 0;
 
 if ($hasDiscountSection) {
     $pdf->Ln(6);
@@ -260,7 +267,6 @@ $pdf->Cell(30, 7, number_format($order['total_amount'], 2), 1, 1, 'R');
 $pdf->Cell(140, 7, 'Paid Amount:', 1, 0, 'R');
 $pdf->Cell(30, 7, number_format($order['paid_amount'], 2), 1, 1, 'R');
 
-$balance = $order['total_amount'] - $order['paid_amount'];
 $pdf->Cell(140, 7, 'Balance Due:', 1, 0, 'R');
 $pdf->Cell(30, 7, number_format($balance, 2), 1, 1, 'R');
 
